@@ -70,6 +70,14 @@ def _cmd_lint(args: argparse.Namespace) -> int:
 def _cmd_verify(args: argparse.Namespace) -> int:
     from .verify import FAIL, verify_dataset
 
+    if args.kind == "code":
+        print(
+            "warning: 'verify --kind code' runs the dataset's code in a subprocess "
+            "with your full user privileges. It contains crashes and hangs but is "
+            "NOT a security sandbox. Only run it on data you trust.",
+            file=sys.stderr,
+        )
+
     report = verify_dataset(
         args.path,
         kind=args.kind,
@@ -129,9 +137,9 @@ def _cmd_estimate(args: argparse.Namespace) -> int:
             completion=args.completion,
             context=_split_csv(args.context),
             chat=args.chat,
-            deduplication=_tri(args.deduplication),
-            prompt_rephrase=_tri(args.prompt_rephrase),
-            reasoning_traces=_tri(args.reasoning_traces),
+            deduplication=args.deduplication,
+            prompt_rephrase=args.prompt_rephrase,
+            reasoning_traces=args.reasoning_traces,
         )
     except SdkNotInstalled as exc:
         print(str(exc), file=sys.stderr)
@@ -157,9 +165,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
         completion=args.completion,
         context=_split_csv(args.context),
         chat=args.chat,
-        deduplication=_tri(args.deduplication),
-        prompt_rephrase=_tri(args.prompt_rephrase),
-        reasoning_traces=_tri(args.reasoning_traces),
+        deduplication=args.deduplication,
+        prompt_rephrase=args.prompt_rephrase,
+        reasoning_traces=args.reasoning_traces,
         idempotency_key=args.idempotency_key,
     )
     if args.pilot:
@@ -288,11 +296,6 @@ def _cmd_cover(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-def _tri(value: Optional[bool]) -> Optional[bool]:
-    """Pass through tri-state recipe flags (None = backend default)."""
-    return value
 
 
 def _write_or_print(text: str, out: Optional[Path], default_name: str) -> None:

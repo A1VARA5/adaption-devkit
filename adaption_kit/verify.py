@@ -6,8 +6,10 @@ only if it actually checks out, locally and for free, before any credits are spe
   - math: the final answer the worked solution reaches must be equivalent to a gold
     answer (normalized string, then numeric, then symbolic via sympy if installed).
   - code: the solution must run and pass the unit tests shipped with it. Each
-    candidate runs in a fresh, short-lived subprocess with a hard timeout, so a bad
-    row can only ever crash its own child, never your machine or the build.
+    candidate runs in a fresh, short-lived subprocess with a hard timeout, which
+    contains crashes and hangs -- but it is NOT a security sandbox. The row's code
+    runs with your full user privileges, so only verify code from datasets you
+    trust. The CLI prints a warning before it runs.
 
 Adapting unverified rows is the most common way beginners burn credits on multiple
 tries: you pay to polish data that was wrong to begin with. Filter first, then run.
@@ -153,6 +155,10 @@ def answers_equivalent(gold: Optional[str], pred: Optional[str], timeout: float 
         return True
     fg, fp = _try_float(ng), _try_float(npd)
     if fg is not None and fp is not None:
+        # Whole-number answers must match exactly; the relative tolerance below
+        # would otherwise accept off-by-one errors once |answer| >= ~1e6.
+        if float(fg).is_integer() and float(fp).is_integer():
+            return fg == fp
         return abs(fg - fp) <= 1e-6 * max(1.0, abs(fg), abs(fp))
     if not _HAVE_SYMPY:
         return False
@@ -187,16 +193,16 @@ def _coerce_tests(tests: Any) -> List[str]:
 def code_passes(output: str, tests: Any, setup: str = "") -> bool:
     """True only if the solution runs and passes EVERY assert-style test."""
     code = extract_code(output)
-    tests = _coerce_tests(tests)
+    tests = [t for t in _coerce_tests(tests) if t.strip()]
     if len(code) < 5 or not tests:
         return False
     harness = setup + "\n" + code + "\n\n_p = 0\n"
     for t in tests:
         harness += (
-            "try:\n" + textwrap.indent(t.strip() or "pass", "    ")
+            "try:\n" + textwrap.indent(t.strip(), "    ")
             + "\n    _p += 1\nexcept Exception:\n    pass\n"
         )
-    harness += "print('PASSED', _p)\n"
+    harness += "print('__ADK_PASSED__', _p)\n"
     with tempfile.TemporaryDirectory() as d:
         fp = os.path.join(d, "cand.py")
         with open(fp, "w", encoding="utf-8") as f:
@@ -208,8 +214,8 @@ def code_passes(output: str, tests: Any, setup: str = "") -> bool:
             )
         except Exception:
             return False
-    m = re.search(r"PASSED (\d+)", r.stdout or "")
-    return bool(m) and int(m.group(1)) == len(tests)
+    matches = re.findall(r"__ADK_PASSED__ (\d+)", r.stdout or "")
+    return bool(matches) and int(matches[-1]) == len(tests)
 
 
 # --------------------------------------------------------------------------- report

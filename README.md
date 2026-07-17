@@ -89,8 +89,8 @@ pip install -e ".[sdk]"
 # the symbolic math check used by 'adaption-kit verify --kind math'
 pip install -e ".[verify]"
 
-# everything for the cookbook notebooks
-pip install -e ".[notebooks]"
+# everything (SDK, HF, Kaggle, Playwright cover, Parquet, sympy) for the cookbook
+pip install -e ".[all]"
 ```
 
 If an extra is not installed, the matching command tells you what to add. The

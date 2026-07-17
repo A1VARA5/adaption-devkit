@@ -200,3 +200,27 @@ def test_bad_kind_fails(tmp_path):
     )
     report = verify_dataset(src, kind="logic")
     assert report.status == "FAIL"
+
+
+# --------------------------------------------------------------- regressions
+def test_large_integer_off_by_one_not_equivalent():
+    """Whole-number answers must match exactly. Regression: the relative
+    tolerance accepted off-by-one errors once |answer| >= ~1e6."""
+    assert not answers_equivalent("1000000", "1000001")
+    assert answers_equivalent("1000000", "1000000")
+
+
+def test_code_passes_ignores_candidate_stdout_spoof():
+    """A candidate that prints a fake tally must not shadow the real result.
+    Regression: the first 'PASSED n' line in stdout won, so code could spoof it."""
+    spoof = _fenced("def add(a, b):\n    print('PASSED 1')\n    return a - b")
+    assert not code_passes(spoof, ["assert add(1, 2) == 3"])
+
+
+def test_code_passes_empty_tests_are_not_counted():
+    """Empty test entries must not count as passes. Regression: an empty string
+    was substituted with 'pass' and always incremented the pass tally."""
+    code = _fenced("def add(a, b):\n    return a + b")
+    assert not code_passes(code, ["", "   "])
+    # A real test alongside an empty one still verifies on the real one only.
+    assert code_passes(code, ["assert add(1, 2) == 3", ""])
