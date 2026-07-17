@@ -10,7 +10,7 @@ This guide takes you from nothing to your first Adaptive Data run, with a real
 
 ## 0. What you need
 
-- Python 3.9 or newer.
+- Python 3.10 or newer.
 - An Adaption API key.
 - A small data file to start with (`.csv`, `.json`, `.jsonl`, or `.parquet`).
 
@@ -18,7 +18,7 @@ This guide takes you from nothing to your first Adaptive Data run, with a real
 
 ```bash
 pip install adaption          # the official SDK
-pip install adaption-devkit   # this community toolkit (provides the adaption-kit CLI)
+pip install adaption-kit      # this community toolkit (provides the adaption-kit CLI)
 ```
 
 If you are working from a checkout of this repo instead:

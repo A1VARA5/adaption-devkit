@@ -48,20 +48,41 @@ def ngrams(text: str, n: int = DEFAULT_N) -> set:
 
 
 class Decontaminator:
-    """Holds the benchmark n-gram set; flags any text that shares one."""
+    """Holds the benchmark n-gram set; flags any text that shares one.
+
+    Benchmark texts shorter than ``n`` tokens are indexed at their own length
+    (``min(n, len)``) rather than as one whole-string shingle, so a short
+    benchmark question embedded verbatim in a *longer* training row is still
+    caught. Matching compares training windows of the same sizes present in the
+    benchmark.
+    """
 
     def __init__(self, n: int = DEFAULT_N) -> None:
         self.n = n
         self.bench: set = set()
+        self._sizes: set = set()
 
     def add_text(self, text: str) -> None:
-        self.bench |= ngrams(text, self.n)
+        toks = _normalize(text).split()
+        if not toks:
+            return
+        k = min(self.n, len(toks))
+        self._sizes.add(k)
+        self.bench |= {" ".join(toks[i : i + k]) for i in range(len(toks) - k + 1)}
 
     def is_contaminated(self, text: str) -> bool:
-        g = ngrams(text, self.n)
-        if not g:
+        if not self.bench:
             return False
-        return not g.isdisjoint(self.bench)
+        toks = _normalize(text).split()
+        if not toks:
+            return False
+        for k in self._sizes:
+            if len(toks) < k:
+                continue
+            windows = {" ".join(toks[i : i + k]) for i in range(len(toks) - k + 1)}
+            if not windows.isdisjoint(self.bench):
+                return True
+        return False
 
 
 @dataclass
@@ -155,6 +176,9 @@ def decontaminate(
     """
     p = Path(path)
     report = DecontamReport(path=str(p), n=n)
+    if n < 1:
+        report.add(FAIL, "n-gram size must be >= 1 (got " + str(n) + ")")
+        return report
     if not p.exists():
         report.add(FAIL, "file does not exist")
         return report

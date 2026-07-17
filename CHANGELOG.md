@@ -10,6 +10,8 @@ endorsed by Adaption Labs.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-07-17
+
 ### Added
 
 - `verify` command (`adaption-kit verify`) to prove rows are correct before you
@@ -26,9 +28,39 @@ endorsed by Adaption Labs.
   the cleaned rows.
 - Optional `verify` extra (`pip install -e ".[verify]"`) that adds sympy for the
   symbolic math equivalence check.
-- `doctor` command to check your environment and configuration (in progress).
-- `suggest` command to recommend recipes and brand controls for your domain
-  (in progress).
+- `doctor` command (`adaption-kit doctor`) for an offline environment healthcheck
+  of Python, the SDK, your env vars, and the host.
+- `suggest` command (`adaption-kit suggest`) that reads your file and recommends
+  the column mapping to use.
+
+### Fixed
+
+- `decontaminate`: a benchmark prompt shorter than the n-gram size that appeared
+  verbatim *inside* a longer training row was silently not flagged. Short
+  benchmark texts are now indexed at their own length and matched against
+  same-size windows, so embedded contamination is caught.
+- `verify --kind math`: whole-number answers now require exact equality. The old
+  relative tolerance accepted off-by-one errors once the answer magnitude reached
+  ~1e6.
+- `verify --kind code`: the pass/fail tally is read from a unique sentinel and the
+  last match, so a candidate that prints a `PASSED n` line can no longer spoof its
+  own result. Empty test entries no longer count as passes.
+- `decontaminate`: an n-gram size below 1 now fails loudly instead of flagging and
+  deleting every row.
+
+### Security
+
+- `verify --kind code` executes dataset code in a subprocess, which is NOT a
+  security sandbox — it runs with your full user privileges. The misleading "never
+  your machine" wording was corrected, and the CLI now prints a warning before it
+  runs. Only verify code from datasets you trust.
+
+### Tests
+
+- Test coverage for the SDK-backed helpers (`run.py`), the CLI router (`cli.py`),
+  and the publish helper (`publish.py`), using the `client=` injection hooks so no
+  network or real SDK is required.
+- Regression tests for each of the correctness fixes above.
 
 ## [0.1.0] - 2026-06-07
 
@@ -50,5 +82,6 @@ endorsed by Adaption Labs.
 - Templates for dataset schemas, dataset and model cards, a cover, and Kaggle
   metadata.
 
-[Unreleased]: https://github.com/A1VARA5/adaption-devkit/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/A1VARA5/adaption-devkit/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/A1VARA5/adaption-devkit/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/A1VARA5/adaption-devkit/releases/tag/v0.1.0
