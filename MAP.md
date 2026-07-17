@@ -24,7 +24,7 @@ tooling.
 | `cookbook/` | Runnable notebooks that walk the full lifecycle. | You learn best by running real code. |
 | `templates/` | Dataset schemas, dataset and model cards, a cover, Kaggle metadata. | You are preparing a release. |
 | `graphics/` | The diagrams embedded in the README, as Mermaid in Markdown. | You want the source of a diagram. |
-| `pyproject.toml` | Package metadata and optional extras (`sdk`, `notebooks`). | You are installing or packaging. |
+| `pyproject.toml` | Package metadata and optional extras (`sdk`, `verify`, `all`, ...). | You are installing or packaging. |
 | `LICENSE` | Apache-2.0. | You need the license text. |
 
 ### The CLI commands
@@ -33,14 +33,17 @@ tooling.
 
 | Command | What it does |
 |---------|--------------|
+| `doctor` | Offline healthcheck of Python, the SDK, your env vars, and the host. |
+| `suggest` | Read your file and recommend the column mapping to use. |
 | `lint` | Preflight a dataset before a run. Catches duplicate prompts, encoding issues, and empty anchors before you spend credits. |
+| `verify` | Prove math answers and code rows are correct before you adapt them. |
+| `decontaminate` | Drop training rows that overlap a benchmark test set by an n-gram. |
+| `convert` | Convert a dataset between CSV, JSONL, and Parquet (BOM-safe). |
 | `estimate` | Quote credits and time for a run without starting one. |
 | `run` | Start an adaptation run, estimate first, optionally wait and print `improvement_percent`. |
 | `publish` | Publish helper that packages a release for Hugging Face and Kaggle, because the platform publish endpoint returns 501. |
 | `card` | Generate a dataset card, a model card, or Kaggle metadata. |
 | `cover` | Render a cover image for your release. |
-| `doctor` | Coming soon: check your environment and configuration. |
-| `suggest` | Coming soon: suggest recipes and controls for your domain. |
 
 ### The guides
 

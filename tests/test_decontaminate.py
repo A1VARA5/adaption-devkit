@@ -140,3 +140,27 @@ def test_no_anchor_column_fails(tmp_path):
 def test_nonexistent_file_fails(tmp_path):
     report = decontaminate(tmp_path / "nope.jsonl", [tmp_path / "bench.jsonl"])
     assert report.status == "FAIL"
+
+
+# --------------------------------------------------------------- regressions
+def test_short_benchmark_embedded_in_long_row_is_flagged():
+    """A short benchmark question embedded verbatim in a LONGER training row
+    must be caught. Regression: short benchmark texts were stored as one
+    whole-string shingle and never intersected a long row's n-gram windows, so
+    embedded contamination slipped through silently."""
+    decon = Decontaminator(n=13)
+    decon.add_text("what is the capital of france")  # 6 tokens, shorter than n
+    assert decon.is_contaminated(
+        "trivia round two what is the capital of france answer paris for a point"
+    )
+    assert not decon.is_contaminated(
+        "trivia round two what is the tallest mountain in the world answer everest"
+    )
+
+
+def test_zero_ngram_size_fails(tmp_path):
+    """--n 0 must fail loudly, not silently flag and delete every row."""
+    train = write_jsonl(tmp_path / "train.jsonl", [{"prompt": "anything at all here"}])
+    bench = write_jsonl(tmp_path / "bench.jsonl", [{"prompt": "something else entirely"}])
+    report = decontaminate(train, [bench], n=0)
+    assert report.status == "FAIL"
