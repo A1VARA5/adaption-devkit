@@ -132,8 +132,8 @@ if ev.status == "succeeded" and ev.quality:
     print("improvement_percent:", ev.quality.improvement_percent)
 ```
 
-`improvement_percent` is the headline number. It is what the AutoScientist
-Challenge is scored on.
+`improvement_percent` is the headline number for dataset quality. The trained
+model's own number is AutoScientist's `best_win_rate`; read both.
 
 ## 7. Where to go next
 

@@ -84,7 +84,7 @@ flowchart LR
    real `improvement_percent` number.
 4. When something surprises you, check `FAQ.md`, then `guides/gotchas.md`.
 
-### Hackathon participant in a hurry
+### In a hurry
 
 1. Install the kit and set `ADAPTION_BASE_URL` and `ADAPTION_API_KEY` in your
    environment. The host that has been answering for participants is

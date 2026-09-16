@@ -295,11 +295,18 @@ def wait_for_result(
 
 def download(
     dataset_id: str,
+    out_path: str,
     file_format: Optional[str] = None,
     client: Any = None,
 ) -> str:
-    """Return a presigned download URL for the processed dataset."""
+    """Download the processed dataset to ``out_path`` and return that path.
+
+    Since ``adaption`` 0.9.0 ``datasets.download`` streams the file itself rather
+    than returning a presigned URL. ``file_format="parquet"`` yields a gzipped tar
+    of Parquet shards, so name ``out_path`` accordingly (``.tar.gz``).
+    """
     cli = client or _client()
-    if file_format:
-        return cli.datasets.download(dataset_id, file_format=file_format)
-    return cli.datasets.download(dataset_id)
+    kwargs = {"file_format": file_format} if file_format else {}
+    with cli.datasets.with_streaming_response.download(dataset_id, **kwargs) as resp:
+        resp.stream_to_file(out_path)
+    return out_path

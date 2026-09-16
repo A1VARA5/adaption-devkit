@@ -28,11 +28,11 @@ client = Adaption(
     base_url=os.environ["ADAPTION_BASE_URL"],
     api_key=os.environ["ADAPTION_API_KEY"],
 )
-url = client.datasets.download(dataset_id)   # presigned download URL
-print(url)
+# adaption >= 0.9.0 returns the file itself, not a URL
+client.datasets.download(dataset_id, file_format="csv").write_to_file("adapted.csv")
 ```
 
-Save the file locally. Read it back with `utf-8-sig` and resave as plain `utf-8`
+Read it back with `utf-8-sig` and resave as plain `utf-8`
 with no BOM so neither Hugging Face nor Kaggle chokes on the first column. See
 [gotchas.md](gotchas.md) on BOM encoding.
 
@@ -48,9 +48,9 @@ This produces:
 - a model card if you are releasing weights,
 - `dataset-metadata.json` for Kaggle, with **taxonomy safe tags only**.
 
-Record your `improvement_percent` in the cards. The AutoScientist Challenge
-requires a measurable percentage improvement versus the baseline, so make it
-visible and reproducible.
+Record your `improvement_percent` (and the AutoScientist `best_win_rate` if you
+trained) in the cards. A measurable improvement versus the baseline is the point
+of the release, so make it visible and reproducible.
 
 ## Step 2: release to Hugging Face
 

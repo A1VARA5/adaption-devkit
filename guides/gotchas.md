@@ -33,7 +33,7 @@ so you catch the collapse before spending credits.
 
 ## 2. A run cost more than expected: you skipped the estimate
 
-**Symptom.** Credits dropped faster than you planned. The hackathon budget is
+**Symptom.** Credits dropped faster than you planned. Credits are
 limited and you burned a chunk on one run.
 
 **Cause.** You called `datasets.run(...)` with `estimate=False` (the default once
@@ -134,7 +134,7 @@ it in the title or description, not the tag list.
 **Cause.** Kaggle datasets are created **private** by default.
 
 **Fix.** Toggle the dataset to public in the Kaggle dataset settings after upload.
-For the hackathon a private dataset does not count as released. Confirm the public
+A private dataset does not count as released. Confirm the public
 toggle is on, then open the public URL in a logged out browser to verify.
 
 ## 8. A 503 or connection error on the default host
