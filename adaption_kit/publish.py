@@ -1,6 +1,6 @@
 """publish.py - the 501 workaround.
 
-Adaption's REST publish endpoint currently returns 501, so the hackathon's
+Adaption's REST publish endpoint currently returns 501, so a
 required Hugging Face and Kaggle releases are done manually. This module pushes a
 local folder to either or both, using lazy optional imports and env credentials.
 

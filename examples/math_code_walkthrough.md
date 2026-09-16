@@ -528,8 +528,8 @@ client = Adaption(
     base_url=os.environ["ADAPTION_BASE_URL"],
     api_key=os.environ["ADAPTION_API_KEY"],
 )
-url = client.datasets.download("ds_3b91ee07ac")   # presigned download URL
-print(url)
+# adaption >= 0.9.0 returns the file itself, not a URL
+client.datasets.download("ds_3b91ee07ac", file_format="csv").write_to_file("adapted.csv")
 ```
 
 ## 15. publish: release by hand to HF and Kaggle

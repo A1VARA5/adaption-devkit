@@ -119,7 +119,7 @@ or no access until you change that.
 
 Flip it to public in the Kaggle dataset settings after upload. Then open the public
 URL in a logged out browser, or an incognito window, to confirm a stranger can
-actually reach it. For the hackathon a private dataset does not count as released, so
+actually reach it. A private dataset does not count as released, so
 verify the public toggle before you call the release done.
 
 ## My CSV shows strange characters at the very start. What are they?

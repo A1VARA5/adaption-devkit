@@ -10,6 +10,16 @@ endorsed by Adaption Labs.
 
 ## [Unreleased]
 
+### Changed
+
+- `run.download` now takes an `out_path` and streams the file to disk, returning
+  the path. `adaption` 0.9.0 changed `datasets.download` from a presigned URL to
+  the file itself, and the old helper returned that response object as if it
+  were a string. `file_format="parquet"` is a gzipped tar of shards.
+- The `sdk` extra now pins `adaption>=0.9.0`.
+- Prose no longer assumes the reader is in the AutoScientist Challenge (the
+  hackathon ended in August 2026); the kit is for anyone using Adaptive Data.
+
 ## [0.2.0] - 2026-07-17
 
 ### Added
