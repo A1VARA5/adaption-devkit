@@ -8,6 +8,7 @@ text), so a release does not get rejected on tags.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Dict, List, Optional, Sequence
 
 # Kaggle accepts taxonomy tags only. This is the curated set this toolkit
@@ -45,6 +46,15 @@ def validate_kaggle_tags(tags: Sequence[str]) -> List[str]:
     return cleaned
 
 
+def _yaml_text(value: Any) -> str:
+    """Plain when that is safe, quoted when a colon, a sign or a word like "no" would change the meaning."""
+    text = str(value)
+    if re.fullmatch(r"[A-Za-z][A-Za-z0-9 ._/-]*", text) and text == text.strip() \
+            and text.lower() not in ("yes", "no", "y", "n", "true", "false", "null", "on", "off"):
+        return text
+    return json.dumps(text, ensure_ascii=False)
+
+
 def _yaml_front_matter(fields: Dict[str, Any]) -> str:
     """Tiny YAML emitter for the card front matter (scalars + flat lists).
 
@@ -59,9 +69,9 @@ def _yaml_front_matter(fields: Dict[str, Any]) -> str:
                 continue
             lines.append(key + ":")
             for item in value:
-                lines.append("  - " + str(item))
+                lines.append("  - " + _yaml_text(item))
         else:
-            lines.append(key + ": " + str(value))
+            lines.append(key + ": " + _yaml_text(value))
     lines.append("---")
     return "\n".join(lines)
 
@@ -96,9 +106,9 @@ def generate_dataset_card(
         body.append("## Evaluation")
         body.append("")
         body.append(
-            "Measured quality improvement vs baseline: "
+            "Quality improvement reported by Adaption: "
             + str(round(float(improvement_percent), 2))
-            + " percent (Adaption get_evaluation, held out set)."
+            + " percent. Adaption scores the data before and after its own rewrite. It is not a test on unseen data."
         )
         body.append("")
     if row_count is not None:
@@ -162,9 +172,9 @@ def generate_model_card(
         body.append("## Evaluation")
         body.append("")
         body.append(
-            "Measured quality improvement vs baseline: "
+            "Quality improvement reported by Adaption: "
             + str(round(float(improvement_percent), 2))
-            + " percent (Adaption get_evaluation, held out set)."
+            + " percent. Adaption scores the data before and after its own rewrite. It is not a test on unseen data."
         )
         body.append("")
     body.append("## Intended use")

@@ -4,10 +4,6 @@ Once your column mapping is right, recipes and brand controls decide **how** the
 data is built and **what** quality bar it meets. This guide is a matrix of every
 knob with when to use it, plus a domain-to-config table you can copy.
 
-> **adaption-devkit** is a community, unofficial toolkit (Apache-2.0) by Aivaras
-> Navardauskas (MANIFESTA), GitHub `A1VARA5`. Not affiliated with or endorsed by
-> Adaption Labs.
-
 ## Two groups of knobs
 
 - **Recipes** (`recipe_specification.recipes`) shape how the data is built.
@@ -15,13 +11,13 @@ knob with when to use it, plus a domain-to-config table you can copy.
   and voice.
 
 A common mistake: `reasoning_traces` is a **recipe**, not a brand control. Put it
-in `recipe_specification.recipes`. See [gotchas.md](gotchas.md).
+in `recipe_specification.recipes`.
 
 ## Recipes matrix
 
 | Recipe            | What it does                              | Turn ON for                                              | Skip when                                            |
 |-------------------|-------------------------------------------|----------------------------------------------------------|------------------------------------------------------|
-| `deduplication`   | Drops near duplicate rows                 | Almost always. Cleaner signal, fewer wasted credits.     | Tiny, already-clean sets. (Note: dedup is always on at the platform level anyway; this is the recipe-level switch.) |
+| `deduplication`   | Drops duplicate rows                      | Nothing to do: it is always on and `false` is refused.   | Leave it out.                                        |
 | `prompt_rephrase` | Rephrases prompts for variety and clarity | Boosting diversity and robustness; thin prompt variety.  | Prompts are gold or curated and must stay verbatim.  |
 | `reasoning_traces`| Adds chain-of-thought to completions      | Math, code, science, legal, finance. Anything where stepwise reasoning lifts accuracy and must be auditable. | Short factual or extraction answers; when minimizing tokens and cost. |
 
@@ -29,7 +25,6 @@ Omitted recipes use backend defaults. You can set several at once.
 
 ```python
 recipe_specification={"recipes": {
-    "deduplication": True,
     "prompt_rephrase": True,
     "reasoning_traces": True,
 }}
@@ -41,7 +36,7 @@ recipe_specification={"recipes": {
 |----------------------------|--------------------------------------------------|-------------------------------------------------------------------------|
 | `hallucination_mitigation` | bool                                             | Web-search grounding. Finance, legal, healthcare, science, RAG, anything fact sensitive. |
 | `length`                   | `minimal` / `concise` / `detailed` / `extensive` | Match the target answer depth. Align with the eval's expected output length. |
-| `safety_categories`        | list of category names                           | Policy-aligned data. Completions violating any listed category are filtered out. Treat the API schema as the source of truth for the exact names. |
+| `safety_categories`        | list of category names                           | Policy-aligned data. Rows that break a listed category are labelled, not removed. Filter them yourself. Treat the API schema as the source of truth for the exact names. |
 | `blueprint`                | freeform string                                  | Qualitative voice, persona, language, or policy applied as a system prompt on every completion. |
 
 All brand controls compose on a single run.
@@ -61,11 +56,11 @@ Start here, then iterate on `improvement_percent` one knob at a time.
 
 | Domain                     | Recipes                                                  | Brand controls                                                            |
 |----------------------------|----------------------------------------------------------|---------------------------------------------------------------------------|
-| Math / code                | `reasoning_traces: True`, `deduplication: True`          | `length: detailed`                                                        |
-| Finance                    | `reasoning_traces: True`, `deduplication: True`          | `hallucination_mitigation: True`, `length: detailed`, `safety_categories` per policy |
-| Marketing                  | `prompt_rephrase: True`, `deduplication: True`           | `blueprint` for voice/tone/language, `length` to taste                    |
-| Healthcare / legal         | `reasoning_traces: True`, `deduplication: True`          | `hallucination_mitigation: True`, `length: detailed`, `safety_categories` per policy |
-| General / unsure           | `deduplication: True`, `prompt_rephrase: True`           | Add `reasoning_traces` and `hallucination_mitigation`, keep what lifts the score |
+| Math / code                | `reasoning_traces: True`                                 | `length: detailed`                                                        |
+| Finance                    | `reasoning_traces: True`                                 | `hallucination_mitigation: True`, `length: detailed`, `safety_categories` per policy |
+| Marketing                  | `prompt_rephrase: True`                                  | `blueprint` for voice/tone/language, `length` to taste                    |
+| Healthcare / legal         | `reasoning_traces: True`                                 | `hallucination_mitigation: True`, `length: detailed`, `safety_categories` per policy |
+| General / unsure           |                        `prompt_rephrase: True`           | Add `reasoning_traces` and `hallucination_mitigation`, keep what lifts the score |
 
 Notes on the picks:
 
@@ -93,12 +88,11 @@ If you change several knobs at once you cannot tell which one moved the score.
 ## Worked example: marketing run
 
 ```python
-run = client.datasets.run(
+run = client.datasets.adapt(
     dataset_id,
-    column_mapping={"completion": "answer"},   # completion only voice corpus
+    column_mapping={"prompt": "question", "completion": "answer"},
     recipe_specification={"recipes": {
-        "deduplication": True,
-        "prompt_rephrase": True,
+            "prompt_rephrase": True,
     }},
     brand_controls={
         "blueprint": "Warm, direct brand voice. Concrete benefits. UK English. Never over promise.",

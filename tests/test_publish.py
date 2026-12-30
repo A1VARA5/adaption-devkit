@@ -1,4 +1,4 @@
-"""Tests for adaption_kit.publish - the manual 501 workaround.
+"""Tests for adaption_kit.publish - pushing a folder to Hugging Face or Kaggle.
 
 Only the input-validation and orchestration paths are exercised; nothing here
 touches Hugging Face or Kaggle. The publish() orchestration test monkeypatches
@@ -72,9 +72,6 @@ def test_publish_defaults_private_and_records_both_targets(monkeypatch, tmp_path
     assert seen["kaggle"]["public"] is False
     assert result.hf_url == "https://huggingface.co/datasets/me/serum"
     assert result.kaggle_ref == "me/serum"
-    # The 501 workaround note and the Kaggle-visibility note are surfaced.
-    joined = " ".join(result.notes)
-    assert "501" in joined
     assert any("private" in n for n in result.notes)
 
 

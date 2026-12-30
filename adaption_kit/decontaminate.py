@@ -14,12 +14,13 @@ split, or your own held-out slice). Pure standard library; reads .csv, .jsonl, a
 
 from __future__ import annotations
 
-import re
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Optional, Sequence
 
-from .preflight import _cell_text, _load_rows  # reuse the shared loader
+from .convert import check_name, save_rows
+from .preflight import _cell_text, _load_rows, shared_limit, split_words
 
 PASS = "PASS"
 WARN = "WARN"
@@ -27,19 +28,10 @@ FAIL = "FAIL"
 _RANK = {PASS: 0, WARN: 1, FAIL: 2}
 
 DEFAULT_N = 13
-
-_WS = re.compile(r"\s+")
-_PUNCT = re.compile(r"[^a-z0-9 ]+")
-
-
-def _normalize(text: str) -> str:
-    text = (text or "").lower()
-    text = _PUNCT.sub(" ", text)
-    return _WS.sub(" ", text).strip()
-
+SHORTEST = 5
 
 def ngrams(text: str, n: int = DEFAULT_N) -> set:
-    toks = _normalize(text).split()
+    toks = split_words(text)
     if len(toks) < n:
         # short texts: use the whole thing as a single shingle so exact short
         # duplicates are still caught.
@@ -50,39 +42,53 @@ def ngrams(text: str, n: int = DEFAULT_N) -> set:
 class Decontaminator:
     """Holds the benchmark n-gram set; flags any text that shares one.
 
-    Benchmark texts shorter than ``n`` tokens are indexed at their own length
-    (``min(n, len)``) rather than as one whole-string shingle, so a short
-    benchmark question embedded verbatim in a *longer* training row is still
-    caught. Matching compares training windows of the same sizes present in the
-    benchmark.
+    A benchmark text shorter than ``n`` words is matched at its own length, down to 5 words. Below that it
+    only counts when a whole training row equals it.
     """
 
     def __init__(self, n: int = DEFAULT_N) -> None:
         self.n = n
-        self.bench: set = set()
-        self._sizes: set = set()
+        self.bench: Counter = Counter()  # phrase -> how many benchmark rows have it
+        self.whole: set = set()
+        self.sizes: set = set()
+        self.common: set = set()
+
+    def _phrases(self, text: str, sizes: Iterable[int]) -> set:
+        words = split_words(text)
+        return {" ".join(words[i : i + k]) for k in sizes for i in range(len(words) - k + 1)}
 
     def add_text(self, text: str) -> None:
-        toks = _normalize(text).split()
-        if not toks:
+        words = split_words(text)
+        if not words:
             return
-        k = min(self.n, len(toks))
-        self._sizes.add(k)
-        self.bench |= {" ".join(toks[i : i + k]) for i in range(len(toks) - k + 1)}
+        if " ".join(words) in self.whole:  # the same question twice is not two questions
+            return
+        self.whole.add(" ".join(words))
+        size = min(self.n, len(words))
+        if size >= min(SHORTEST, self.n):  # a shorter text only counts as a whole: "hi" is in every row
+            self.sizes.add(size)
+            self.bench.update(self._phrases(text, [size]))
+
+    def ignore_shared_instructions(self, training: Sequence[str]) -> int:
+        """Stop counting phrases that sit in many training rows and in more than one benchmark row: that is an
+        instruction, not a leaked question. Exact copies are still caught, because they are compared as a whole."""
+        texts = set(training)
+        seen: Counter = Counter()
+        for text in texts:
+            seen.update(p for p in self._phrases(text, self.sizes) if p in self.bench)
+        self.common = {p for p, c in self.bench.items() if c >= 2 and seen[p] >= shared_limit(len(texts))}
+        return len(self.common)
 
     def is_contaminated(self, text: str) -> bool:
-        if not self.bench:
-            return False
-        toks = _normalize(text).split()
-        if not toks:
-            return False
-        for k in self._sizes:
-            if len(toks) < k:
-                continue
-            windows = {" ".join(toks[i : i + k]) for i in range(len(toks) - k + 1)}
-            if not windows.isdisjoint(self.bench):
-                return True
-        return False
+        words = split_words(text)
+        if " ".join(words) in self.whole:
+            return True
+        found = [(i, i + k, " ".join(words[i:i + k])) for k in self.sizes for i in range(len(words) - k + 1)]
+        found = [hit for hit in found if hit[2] in self.bench]
+        shared = {i for start, end, phrase in found if phrase in self.common for i in range(start, end)}
+        # The end of an instruction plus the first word of the text is not a leak either.
+        return any(phrase not in self.common and len(set(range(start, end)) - shared) >= min(SHORTEST, end - start)
+                   for start, end, phrase in found)
 
 
 @dataclass
@@ -136,25 +142,6 @@ def _resolve_column(columns: Sequence[str], requested: Optional[str],
     return None
 
 
-def _write_rows(path: Path, rows: List[Dict[str, Any]], fmt: str) -> None:
-    import csv
-    import json
-    if fmt == "csv":
-        cols: List[str] = []
-        for r in rows:
-            for k in r:
-                if k not in cols:
-                    cols.append(k)
-        with path.open("w", encoding="utf-8", newline="") as fh:
-            w = csv.DictWriter(fh, fieldnames=cols)
-            w.writeheader()
-            w.writerows(rows)
-    else:  # jsonl
-        with path.open("w", encoding="utf-8") as fh:
-            for r in rows:
-                fh.write(json.dumps(r, ensure_ascii=False) + "\n")
-
-
 def decontaminate(
     path: "str | Path",
     benchmarks: Sequence["str | Path"],
@@ -183,6 +170,12 @@ def decontaminate(
         report.add(FAIL, "file does not exist")
         return report
 
+    if out:
+        check_name(Path(out))
+    if out and Path(out).resolve() in [p.resolve(), *(Path(b).resolve() for b in benchmarks)]:
+        report.add(FAIL, "--out is one of the input files. Choose another name, or its rows are gone for good.")
+        return report
+
     fmt, rows, columns = _load_rows(p)
     report.row_count = len(rows)
     anchor_candidates = ("prompt", "problem", "question", "instruction", "text", "input")
@@ -197,21 +190,26 @@ def decontaminate(
     for b in benchmarks:
         bp = Path(b)
         if not bp.exists():
-            report.add(WARN, "benchmark file not found, skipped: " + str(bp))
+            report.add(FAIL, "benchmark file not found, so it was not checked: " + str(bp))
             continue
         _, brows, bcols = _load_rows(bp)
         bcol = _resolve_column(bcols, benchmark_column, anchor_candidates)
         if not bcol:
-            report.add(WARN, "no anchor column in benchmark " + str(bp) + ", skipped")
+            report.add(FAIL, "no anchor column in benchmark " + str(bp) + ", so it was not checked")
             continue
         for r in brows:
             decon.add_text(_cell_text(r.get(bcol)))
         bench_rows += len(brows)
     report.benchmark_rows = bench_rows
 
-    if not decon.bench:
+    if not decon.whole:
         report.add(FAIL, "no benchmark text loaded; nothing to decontaminate against")
         return report
+
+    ignored = decon.ignore_shared_instructions([_cell_text(r.get(col)) for r in rows])
+    if ignored:
+        report.add(WARN, f"{ignored} phrase(s) are in many training rows, so they were taken for a shared instruction and "
+                   f"ignored. If this is part of a real question, it IS a leak: '{min(decon.common)}'")
 
     kept_rows: List[Dict[str, Any]] = []
     contaminated = 0
@@ -224,20 +222,18 @@ def decontaminate(
     report.kept = len(kept_rows)
 
     if contaminated == 0:
-        report.add(PASS, "no overlap found; dataset is clean against these benchmarks")
+        report.add(PASS, "no other overlap found" if ignored else "no overlap found; dataset is clean against these benchmarks")
     else:
-        report.add(
-            WARN,
-            str(contaminated) + " row(s) overlap the benchmark by a "
-            + str(n) + "-gram and were removed. Training on these inflates "
-            "improvement_percent. Re-run after removing them.",
-        )
+        gone = "were removed" if out else "are still in your file. Add --out FILE to write one without them"
+        report.add(WARN if out else FAIL, f"{contaminated} row(s) share {n} words in a row with the benchmark and {gone}. "
+                   "Training on them makes the test score too good.")
+        if contaminated >= 20 and contaminated > 0.3 * len(rows):
+            report.add(FAIL, "that is a big part of your file. Read some of the removed rows before you use the "
+                             "cleaned file: a shared instruction or template can look like a leak.")
 
     if out:
         outp = Path(out)
-        out_fmt = "csv" if outp.suffix.lower() == ".csv" else "jsonl"
-        outp.parent.mkdir(parents=True, exist_ok=True)
-        _write_rows(outp, kept_rows, out_fmt)
+        save_rows(outp, kept_rows, columns)
         report.out_path = str(outp)
         report.add(PASS, "wrote " + str(len(kept_rows)) + " clean row(s) -> " + str(outp))
 

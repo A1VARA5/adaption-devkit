@@ -10,16 +10,18 @@ printable summary, in the same spirit as the preflight report.
 
 Configuration is env based only. Nothing here hardcodes a host or a key.
     ADAPTION_API_KEY   - bearer key (we report set or not set, never the value)
-    ADAPTION_BASE_URL  - REST base (optional; SDK default used if unset)
 """
 
 from __future__ import annotations
 
 import importlib.util
+import importlib
 import os
 import sys
 from dataclasses import dataclass, field
 from typing import List, Tuple
+
+from .client import api_key
 
 # Severity levels shared with the preflight report vocabulary.
 PASS = "PASS"
@@ -28,11 +30,6 @@ _RANK = {PASS: 0, WARN: 1}
 
 # Minimum supported Python.
 MIN_PY = (3, 10)
-
-# Host that has been answering for participants. We only ever SHOW this as a
-# hint when ADAPTION_BASE_URL is unset; we never set it for the user and the SDK
-# never sees it from here.
-PARTICIPANT_HOST = "https://api.prod.adaptionlabs.ai"
 
 # Optional extras: (import name, friendly label, pip extra hint).
 _EXTRAS: List[Tuple[str, str, str]] = [
@@ -107,38 +104,29 @@ def doctor() -> DoctorReport:
         )
 
     # --- adaption SDK ------------------------------------------------------
-    if _module_available("adaption"):
-        report.add(PASS, "adaption SDK is importable")
-    else:
+    try:
+        sdk = importlib.import_module("adaption")
+        report.add(PASS, "adaption SDK " + str(getattr(sdk, "__version__", "unknown")) + " imported successfully")
+    except ImportError:
         report.add(
             WARN,
-            "adaption SDK is not installed. Install it with "
+            "adaption SDK is missing or has a missing dependency. Install it with "
             "'pip install adaption-kit[sdk]' (or 'pip install adaption'). "
             "The lint, doctor, suggest, card, and cover commands work without it.",
         )
 
-    # --- ADAPTION_API_KEY (set or not set, never the value) ----------------
-    if os.environ.get("ADAPTION_API_KEY"):
+    # --- API key (set or not set, never the value) -------------------------
+    if api_key():
         report.add(PASS, "ADAPTION_API_KEY is set")
     else:
         report.add(
             WARN,
-            "ADAPTION_API_KEY is not set. estimate, run, and download need it. "
-            "Set it in your environment (never commit it).",
+            "ADAPTION_API_KEY is not set, here or in a .env file. Everything that talks to Adaption "
+            "needs it. Never commit it.",
         )
-
-    # --- ADAPTION_BASE_URL -------------------------------------------------
     if os.environ.get("ADAPTION_BASE_URL"):
-        report.add(PASS, "ADAPTION_BASE_URL is set")
-    else:
-        report.add(
-            WARN,
-            "ADAPTION_BASE_URL is not set, so the SDK uses its documented "
-            "default. That default has been seen to return 503; the host which "
-            "has been answering for participants is "
-            + PARTICIPANT_HOST
-            + " . If you hit 503, set ADAPTION_BASE_URL to that host.",
-        )
+        report.add(WARN, "ADAPTION_BASE_URL is set. The SDK's own default is right for almost everyone, so "
+                         "unset it unless you know why it is there.")
 
     # --- optional extras ---------------------------------------------------
     for mod, label, hint in _EXTRAS:
@@ -146,8 +134,8 @@ def doctor() -> DoctorReport:
             report.add(PASS, mod + " is installed (" + label + ")")
         else:
             report.add(
-                WARN,
-                mod
+                PASS,
+                "optional: " + mod
                 + " is not installed ("
                 + label
                 + "). Install with '"

@@ -31,7 +31,7 @@ class FakeRunDatasets:
         self.run_calls = []
         self._run_return = run_return or SimpleNamespace(run_id="run_123")
 
-    def run(self, dataset_id, **kwargs):
+    def adapt(self, dataset_id, **kwargs):
         self.run_calls.append((dataset_id, kwargs))
         return self._run_return
 
@@ -48,9 +48,10 @@ def test_build_column_mapping_needs_an_anchor():
         _build_column_mapping()
 
 
-def test_build_column_mapping_prompt_or_completion_anchor():
+def test_build_column_mapping_needs_a_prompt_because_the_api_does():
     assert _build_column_mapping(prompt="instruction") == {"prompt": "instruction"}
-    assert _build_column_mapping(completion="answer") == {"completion": "answer"}
+    with pytest.raises(ValueError, match="prompt"):
+        _build_column_mapping(completion="answer")
 
 
 def test_build_column_mapping_context_is_listified():
@@ -115,7 +116,7 @@ def test_estimate_includes_recipe_spec_and_brand_controls_when_given():
 
     estimate(
         "ds_1",
-        completion="answer",
+        prompt="question",
         brand_controls={"length": "short"},
         deduplication=True,
         client=client,
@@ -150,15 +151,17 @@ def test_run_full_passes_estimate_false_and_job_spec():
     }
 
 
-def test_run_full_omits_job_spec_when_no_cap_or_key():
-    """No max_rows and no idempotency_key -> no job_specification key at all."""
+def test_run_full_always_sends_a_key_and_a_new_one_each_time():
+    """Without a key, a launch that is sent twice may be billed twice."""
     datasets = FakeRunDatasets()
     client = FakeClient(datasets)
 
-    run_full("ds_3", completion="answer", client=client)
+    run_full("ds_3", prompt="q", client=client)
+    run_full("ds_3", prompt="q", client=client)
 
-    _, kwargs = datasets.run_calls[-1]
-    assert "job_specification" not in kwargs
+    first, second = [kw["job_specification"] for _, kw in datasets.run_calls]
+    assert set(first) == {"idempotency_key"}
+    assert first != second
 
 
 # ---------------------------------------------------------------- wait_for_result

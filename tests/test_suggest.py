@@ -12,8 +12,8 @@ from conftest import write_csv
 from adaption_kit.suggest import SuggestResult, suggest_mapping
 
 
-def test_answer_only_recommends_completion(tmp_path):
-    """A file with only an answer column is a high quality answers corpus."""
+def test_answer_only_asks_for_a_prompt(tmp_path):
+    """Adaption's API needs a prompt, so an answer column alone is not a ready mapping."""
     src = write_csv(
         tmp_path / "answers.csv",
         ["answer"],
@@ -29,7 +29,7 @@ def test_answer_only_recommends_completion(tmp_path):
 
     assert isinstance(result, SuggestResult)
     assert result.anchor == "completion"
-    assert result.confident is True
+    assert result.confident is False
     assert result.completion_col == "answer"
     assert result.prompt_col is None
     assert result.mapping() == {"completion": "answer"}
