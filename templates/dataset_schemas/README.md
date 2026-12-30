@@ -33,7 +33,7 @@ Mitigations:
 
 ## Column mapping per file
 
-When you call `datasets.run`, map your columns. Examples below assume the column names in these
+When you call `datasets.adapt`, map your columns. Examples below assume the column names in these
 templates.
 
 | File | column_mapping |

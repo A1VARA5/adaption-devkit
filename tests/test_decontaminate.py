@@ -64,7 +64,7 @@ def test_contaminated_removed_unrelated_kept(tmp_path):
     report = decontaminate(train, [bench])
 
     assert isinstance(report, DecontamReport)
-    assert report.status == "WARN"  # contamination present -> WARN
+    assert report.status == "FAIL"  # found, and still in the file without --out
     assert report.row_count == 2
     assert report.benchmark_rows == 1
     assert report.contaminated == 1

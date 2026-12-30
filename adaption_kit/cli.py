@@ -11,17 +11,15 @@ SDK is not installed.
 from __future__ import annotations
 
 import argparse
+import os
 import json
+import math
 import sys
 from pathlib import Path
 from typing import List, Optional, Sequence
 
-from . import BANNER, __version__
-
-
-def _print_banner() -> None:
-    print(BANNER)
-    print("-" * 60)
+from . import __version__, jobs
+from .client import KitError, explain, is_sdk_error
 
 
 def _split_csv(value: Optional[str]) -> Optional[List[str]]:
@@ -57,11 +55,21 @@ def _cmd_suggest(args: argparse.Namespace) -> int:
 def _cmd_lint(args: argparse.Namespace) -> int:
     from .preflight import FAIL, lint_dataset
 
+    prompt, completion, context = args.prompt, args.completion, _split_csv(args.context)
+    if not (prompt or completion or context) and Path(args.path).is_file():
+        from .suggest import suggest_mapping
+
+        guess = suggest_mapping(args.path)
+        if guess.confident:
+            prompt, completion, context = guess.prompt_col or guess.chat_col, guess.completion_col, guess.context_cols
+            print(f"No columns given. Guessing prompt={prompt}, completion={completion}. If that is wrong, use "
+                  "--prompt X --completion Y\n")
     report = lint_dataset(
         args.path,
-        prompt=args.prompt,
-        completion=args.completion,
-        context=_split_csv(args.context),
+        prompt=prompt,
+        completion=completion,
+        context=context,
+        test=args.test,
     )
     print(report.summary())
     return 1 if report.status == FAIL else 0
@@ -87,6 +95,16 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         out=args.out,
     )
     print(report.summary())
+    return 1 if report.status == FAIL else 0
+
+
+def _cmd_compare(args: argparse.Namespace) -> int:
+    from .compare import compare
+    from .preflight import FAIL
+
+    report = compare(args.path, completion=args.completion, prompt=args.prompt, test=args.test, out=args.out)
+    for level, message in report.checks:
+        print(f"[{level}] {message}")
     return 1 if report.status == FAIL else 0
 
 
@@ -137,9 +155,9 @@ def _cmd_estimate(args: argparse.Namespace) -> int:
             completion=args.completion,
             context=_split_csv(args.context),
             chat=args.chat,
-            deduplication=args.deduplication,
             prompt_rephrase=args.prompt_rephrase,
             reasoning_traces=args.reasoning_traces,
+            max_rows=args.max_rows,
         )
     except SdkNotInstalled as exc:
         print(str(exc), file=sys.stderr)
@@ -153,51 +171,6 @@ def _cmd_estimate(args: argparse.Namespace) -> int:
           + str(getattr(est, "estimated_credits_consumed", "unknown")))
     print("  estimated_minutes        : "
           + str(getattr(est, "estimated_minutes", "unknown")))
-    return 0
-
-
-def _cmd_run(args: argparse.Namespace) -> int:
-    from .run import SdkNotInstalled, pilot, run_full, wait_for_result
-
-    starter = pilot if args.pilot else run_full
-    kwargs = dict(
-        prompt=args.prompt,
-        completion=args.completion,
-        context=_split_csv(args.context),
-        chat=args.chat,
-        deduplication=args.deduplication,
-        prompt_rephrase=args.prompt_rephrase,
-        reasoning_traces=args.reasoning_traces,
-        idempotency_key=args.idempotency_key,
-    )
-    if args.pilot:
-        kwargs["max_rows"] = args.max_rows if args.max_rows is not None else 200
-    elif args.max_rows is not None:
-        kwargs["max_rows"] = args.max_rows
-
-    try:
-        run = starter(args.dataset_id, **kwargs)
-    except SdkNotInstalled as exc:
-        print(str(exc), file=sys.stderr)
-        return 2
-    except ValueError as exc:
-        print("error: " + str(exc), file=sys.stderr)
-        return 2
-
-    print("run started. run_id: " + str(getattr(run, "run_id", "unknown")))
-    if not args.wait:
-        print("(use --wait to poll status and evaluation for improvement_percent)")
-        return 0
-
-    print("waiting for run and evaluation ...")
-    result = wait_for_result(args.dataset_id, timeout=args.timeout)
-    print("run_status        : " + result.run_status)
-    print("evaluation_status : " + result.evaluation_status)
-    if result.improvement_percent is not None:
-        print("improvement_percent: " + str(result.improvement_percent))
-    if result.error:
-        print("error: " + result.error, file=sys.stderr)
-        return 1
     return 0
 
 
@@ -237,6 +210,7 @@ def _cmd_card(args: argparse.Namespace) -> int:
             source=args.source,
             improvement_percent=args.improvement_percent,
             row_count=args.row_count,
+            license=args.license,
         )
         _write_or_print(text, out, "README.md")
         return 0
@@ -249,6 +223,7 @@ def _cmd_card(args: argparse.Namespace) -> int:
             tags=tags,
             dataset=args.dataset,
             improvement_percent=args.improvement_percent,
+            license=args.license,
         )
         _write_or_print(text, out, "README.md")
         return 0
@@ -263,6 +238,7 @@ def _cmd_card(args: argparse.Namespace) -> int:
             kaggle_slug=args.kaggle_slug,
             subtitle=args.summary or "",
             tags=tags,
+            licenses=[args.license],
         )
     except InvalidKaggleTag as exc:
         print("error: " + str(exc), file=sys.stderr)
@@ -310,14 +286,19 @@ def _write_or_print(text: str, out: Optional[Path], default_name: str) -> None:
     print("wrote " + str(target))
 
 
+def _limit(text: str) -> float:
+    value = float(text)
+    if not (math.isfinite(value) and value >= 0):
+        raise argparse.ArgumentTypeError("needs a number of credits, 0 or more")
+    return value
+
+
 def _add_recipe_flags(p: argparse.ArgumentParser) -> None:
-    # Tri-state: --x sets True, --no-x sets False, absent leaves None (default).
-    for name in ("deduplication", "prompt-rephrase", "reasoning-traces"):
+    # Not given means Adaption's default. There is no --no-deduplication: Adaption always removes duplicates.
+    for name in ("prompt-rephrase", "reasoning-traces"):
         dest = name.replace("-", "_")
         p.add_argument("--" + name, dest=dest, action="store_true", default=None)
-        p.add_argument(
-            "--no-" + name, dest=dest, action="store_false", default=None
-        )
+        p.add_argument("--no-" + name, dest=dest, action="store_false", default=None)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -352,6 +333,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_lint.add_argument("--prompt", help="prompt/instruction column (anchor)")
     p_lint.add_argument("--completion", help="completion column (anchor)")
     p_lint.add_argument("--context", help="comma-separated context column(s)")
+    p_lint.add_argument("--test", help="your test file: fail if its prompts are also in the training file")
     p_lint.set_defaults(func=_cmd_lint)
 
     # verify
@@ -387,6 +369,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_dec.add_argument("--out", help="write cleaned rows here (.csv/.jsonl)")
     p_dec.set_defaults(func=_cmd_decontaminate)
 
+    # compare
+    p_cmp = sub.add_parser("compare", help="see what a finished run did to your answers, before you train on them")
+    p_cmp.add_argument("path", help="the file from 'fetch'")
+    p_cmp.add_argument("--completion", help="column with the old answers (guessed if left out)")
+    p_cmp.add_argument("--prompt", help="column with the old prompts (guessed if left out)")
+    p_cmp.add_argument("--test", help="your test file, to see if its questions are now in the new prompts")
+    p_cmp.add_argument("--out", help="write the rows worth reading here (.csv/.jsonl)")
+    p_cmp.set_defaults(func=_cmd_compare)
+
     # convert
     p_conv = sub.add_parser(
         "convert",
@@ -403,35 +394,65 @@ def build_parser() -> argparse.ArgumentParser:
     p_est.add_argument("--completion")
     p_est.add_argument("--context")
     p_est.add_argument("--chat")
+    p_est.add_argument("--max-rows", type=int, default=None)
     _add_recipe_flags(p_est)
     p_est.set_defaults(func=_cmd_estimate)
 
-    # run
-    p_run = sub.add_parser("run", help="start an adaptation run")
-    p_run.add_argument("dataset_id")
+    # the job commands
+    def paid(p: argparse.ArgumentParser) -> None:
+        p.add_argument("dataset_id", metavar="DATASET", help="dataset ID, or the number of the job that made it")
+        p.add_argument("--max-credits", dest="max_credits", type=_limit, default=None,
+                       help="start without asking if the price is at most this")
+        p.add_argument("--again", action="store_true", help="pay for the same request a second time")
+
+    p_up = sub.add_parser("upload", help="upload a file and get a dataset (free)")
+    p_up.add_argument("file")
+    p_up.add_argument("--name")
+    p_up.add_argument("--raw", action="store_true", help="skip adaptation, send the rows straight to training")
+    p_up.add_argument("--prompt")
+    p_up.add_argument("--completion")
+    p_up.add_argument("--timeout", type=float, default=1800.0)
+    p_up.set_defaults(func=jobs.cmd_upload)
+
+    p_run = sub.add_parser("run", help="adapt a dataset: price, your yes, start once")
+    paid(p_run)
     p_run.add_argument("--prompt")
     p_run.add_argument("--completion")
-    p_run.add_argument("--context")
+    p_run.add_argument("--context", help="comma separated columns")
     p_run.add_argument("--chat")
-    p_run.add_argument(
-        "--pilot",
-        action="store_true",
-        help="cap the run for cheap iteration (default 200 rows)",
-    )
+    p_run.add_argument("--pilot", action="store_true", help="only 200 rows")
     p_run.add_argument("--max-rows", dest="max_rows", type=int, default=None)
-    p_run.add_argument("--idempotency-key", dest="idempotency_key")
-    p_run.add_argument(
-        "--wait",
-        action="store_true",
-        help="poll run + evaluation and print improvement_percent",
-    )
-    p_run.add_argument("--timeout", type=float, default=1800.0)
     _add_recipe_flags(p_run)
-    p_run.set_defaults(func=_cmd_run)
+    p_run.set_defaults(func=jobs.cmd_run)
+
+    p_train = sub.add_parser("train", help="train a model with AutoScientist: price, your yes, start once")
+    paid(p_train)
+    p_train.add_argument("--model")
+    p_train.add_argument("--iterations", type=int, help="1 to 5")
+    p_train.add_argument("--method", choices=["instruction", "alignment"])
+    p_train.add_argument("--target-win-rate", dest="target_win_rate", type=float, help="0.5 to 1")
+    p_train.add_argument("--domain-rows", dest="domain_rows", type=int, help="extra rows on your topic")
+    p_train.add_argument("--general-rows", dest="general_rows", type=int, help="extra general rows, up to 50000")
+    p_train.set_defaults(func=jobs.cmd_train)
+
+    p_jobs = sub.add_parser("jobs", help="list everything started from this folder")
+    p_jobs.set_defaults(func=jobs.cmd_jobs)
+
+    p_wait = sub.add_parser("wait", help="follow a job to its end, or pick it up again")
+    p_wait.add_argument("job", nargs="?", help="job number or Adaption ID (default: the newest job)")
+    p_wait.add_argument("--id", help="for an unclear training job: this is the run it belongs to")
+    p_wait.add_argument("--timeout", type=float, default=4 * 3600.0, help="seconds, default 4 hours")
+    p_wait.set_defaults(func=jobs.cmd_wait)
+
+    p_fetch = sub.add_parser("fetch", help="download the finished rows or model")
+    p_fetch.add_argument("job", nargs="?", help="job number or Adaption ID (default: the newest job)")
+    p_fetch.add_argument("--out")
+    p_fetch.add_argument("--keep-packed", action="store_true", help="do not unpack a model")
+    p_fetch.set_defaults(func=jobs.cmd_fetch)
 
     # publish
     p_pub = sub.add_parser(
-        "publish", help="push a folder to Hugging Face and/or Kaggle (501 workaround)"
+        "publish", help="push a folder to Hugging Face and/or Kaggle"
     )
     p_pub.add_argument("folder")
     p_pub.add_argument("--hf-repo", dest="hf_repo", help="owner/name on Hugging Face")
@@ -449,6 +470,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_card = sub.add_parser("card", help="generate a dataset/model card or Kaggle metadata")
     p_card.add_argument("kind", choices=["dataset", "model", "kaggle"])
     p_card.add_argument("--title", required=True)
+    p_card.add_argument("--license", required=True, help="the licence of YOUR data, such as cc-by-4.0")
     p_card.add_argument("--summary")
     p_card.add_argument("--tags", help="comma-separated tags")
     p_card.add_argument("--source")
@@ -477,10 +499,28 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = build_parser()
-    args = parser.parse_args(argv)
-    _print_banner()
-    return int(args.func(args))
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):  # a Windows pipe uses a code page that cannot print Chinese
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    args = build_parser().parse_args(argv)
+    try:
+        return int(args.func(args))
+    except KitError as exc:
+        if str(exc):
+            print("error: " + str(exc), file=sys.stderr)
+        return exc.code
+    except KeyboardInterrupt:
+        print("\nStopped here. Anything already started keeps running: adaption-kit jobs", file=sys.stderr)
+        return 130
+    except Exception as exc:
+        if os.environ.get("ADAPTION_KIT_TRACE"):
+            raise
+        known = is_sdk_error(exc) or isinstance(exc, (OSError, ValueError))
+        print("error: " + ("" if known else f"unexpected {type(exc).__name__}: ") + explain(exc), file=sys.stderr)
+        if not known:
+            print("This looks like a bug in adaption-kit. Set ADAPTION_KIT_TRACE=1 and run it again to see where.",
+                  file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

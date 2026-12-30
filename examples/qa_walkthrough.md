@@ -1,5 +1,9 @@
 # Question and answer walkthrough: a prompt and completion dataset end to end
 
+> **Written for version 0.1.** The commands work with this version, but what they
+> print looks different now, and a dataset ID is a long UUID, not `ds_...`.
+> Start with the [quickstart](../guides/quickstart.md). It's newer and shorter.
+
 This is the same end to end path as the marketing walkthrough, on a simpler
 shape: a plain question and answer dataset with a `prompt` column and a
 `completion` column. It shows the **both** mapping case, where you map a prompt
@@ -226,8 +230,7 @@ answers we leave the other recipes at their backend defaults.
 
 ```bash
 adaption-kit estimate ds_5b21e7c4a0 \
-    --prompt prompt --completion completion \
-    --deduplication
+    --prompt prompt --completion completion
 ```
 
 Illustrative output:
@@ -246,15 +249,14 @@ free, before any credits are spent.
 
 ## 8. Pilot run: small max_rows first
 
-Pilot with a small `--max-rows`, read the number, then scale. `--wait` polls the
+Pilot with a small `--max-rows`, read the number, then scale. `adaption-kit wait` polls the
 run and the evaluation together and prints `improvement_percent`.
 
 ```bash
 adaption-kit run ds_5b21e7c4a0 \
     --prompt prompt --completion completion \
-    --pilot --max-rows 8 \
-    --deduplication \
-    --wait
+    --max-rows 8
+adaption-kit wait
 ```
 
 Illustrative output:
@@ -306,7 +308,7 @@ answer depth) and, when the answers benefit from explanation,
 ```bash
 adaption-kit estimate ds_5b21e7c4a0 \
     --prompt prompt --completion completion \
-    --deduplication --reasoning-traces
+    --reasoning-traces
 ```
 
 Change exactly one thing at a time so you know what moved the score. When a
@@ -317,9 +319,10 @@ it.
 
 ```bash
 adaption-kit card dataset \
+    --license cc-by-4.0 \
     --title "Simple QA" \
     --summary "Adapted question and answer corpus." \
-    --tags nlp,text generation \
+    --tags "nlp,text generation" \
     --improvement-percent 12.3 \
     --row-count 8 \
     --out ./release
@@ -335,9 +338,10 @@ wrote release/README.md
 
 ```bash
 adaption-kit card kaggle \
+    --license CC-BY-4.0 \
     --title "Simple QA" \
     --kaggle-slug a1vara5/simple-qa \
-    --tags nlp,text generation \
+    --tags "nlp,text generation" \
     --out ./release
 ```
 
@@ -386,8 +390,8 @@ client = Adaption(
     base_url=os.environ["ADAPTION_BASE_URL"],
     api_key=os.environ["ADAPTION_API_KEY"],
 )
-url = client.datasets.download("ds_5b21e7c4a0")   # presigned download URL
-print(url)
+# adaption >= 0.9.0 returns the file itself, not a URL
+client.datasets.download("ds_5b21e7c4a0", file_format="csv").write_to_file("adapted.csv")
 ```
 
 ## 12. publish: release by hand to HF and Kaggle
@@ -428,7 +432,7 @@ Then:
 3. `adaption-kit lint qa.csv --prompt prompt --completion completion` to confirm the anchor is unique.
 4. Upload the file to get a `DATASET_ID`.
 5. `adaption-kit estimate DATASET_ID ...` to quote the cost.
-6. `adaption-kit run DATASET_ID ... --pilot --max-rows 8 --wait` to pilot and read `improvement_percent`.
+6. `adaption-kit run DATASET_ID ... --max-rows 8` and `adaption-kit wait` to pilot and read `improvement_percent`.
 7. Change one knob, re-estimate, re-pilot, keep what helps, then scale.
 8. `adaption-kit card` and `adaption-kit cover` for the release assets.
 9. `adaption-kit publish ./release --hf-repo ... --kaggle-slug ...` and toggle Kaggle public.

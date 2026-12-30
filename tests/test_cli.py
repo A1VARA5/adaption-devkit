@@ -13,6 +13,7 @@ import pytest
 
 from conftest import write_csv
 
+from adaption_kit import jobs
 from adaption_kit import run as run_mod
 from adaption_kit.cli import build_parser, main
 
@@ -30,7 +31,7 @@ from adaption_kit.cli import build_parser, main
         (["estimate", "ds_1"], "estimate"),
         (["run", "ds_1"], "run"),
         (["publish", "some_folder"], "publish"),
-        (["card", "dataset", "--title", "T"], "card"),
+        (["card", "dataset", "--title", "T", "--license", "mit"], "card"),
         (["cover", "out.png"], "cover"),
     ],
 )
@@ -68,15 +69,15 @@ def test_main_doctor_returns_zero(capsys):
 def test_main_lint_clean_csv_returns_zero(tmp_path, capsys):
     src = write_csv(
         tmp_path / "clean.csv",
-        ["completion"],
+        ["prompt", "completion"],
         [
-            {"completion": "Our SPF 50 serum absorbs in seconds."},
-            {"completion": "This mascara lifts and separates every lash."},
-            {"completion": "A matte lipstick that lasts through dinner."},
+            {"prompt": "Serum?", "completion": "Our SPF 50 serum absorbs in seconds."},
+            {"prompt": "Mascara?", "completion": "This mascara lifts and separates every lash."},
+            {"prompt": "Lipstick?", "completion": "A matte lipstick that lasts through dinner."},
         ],
     )
 
-    rc = main(["lint", str(src), "--completion", "completion"])
+    rc = main(["lint", str(src), "--prompt", "prompt", "--completion", "completion"])
 
     assert rc == 0
     out = capsys.readouterr().out
@@ -96,7 +97,7 @@ def test_main_lint_collapse_trap_returns_one(tmp_path):
         ],
     )
 
-    rc = main(["lint", str(src), "--prompt", "prompt", "--context", "product"])
+    rc = main(["lint", str(src), "--prompt", "prompt"])
 
     assert rc == 1
 
@@ -121,7 +122,7 @@ def test_run_without_sdk_exits_2(monkeypatch):
     def _boom():
         raise run_mod.SdkNotInstalled("the 'adaption' SDK is not installed")
 
-    monkeypatch.setattr(run_mod, "_client", _boom)
+    monkeypatch.setattr(jobs, "make_client", _boom)
 
     rc = main(["run", "ds_1", "--prompt", "instruction"])
 

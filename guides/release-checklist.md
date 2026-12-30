@@ -1,136 +1,39 @@
-# Release checklist: shipping to Hugging Face and Kaggle by hand
+# Releasing a dataset
 
-The platform `publish` endpoint returns `501 Not Implemented`, so you release your
-adapted dataset and weights manually. This guide is the step by step, plus a
-pre-submission checklist.
+Adaption's API docs still say its own publish call returns 501. Its newer tool list has a `publish_dataset` tool. I haven't tried that one, so these are the manual steps. (Checked 30 December 2026.)
 
-> **adaption-devkit** is a community, unofficial toolkit (Apache-2.0) by Aivaras
-> Navardauskas (MANIFESTA), GitHub `A1VARA5`. Not affiliated with or endorsed by
-> Adaption Labs.
-
-## Why manual
-
-`POST /publish` (and any `adaption-kit publish` call that targets it) returns
-`501`. It cannot push to Hugging Face or Kaggle for you. The `adaption-kit publish`
-command in this devkit instead generates the dataset card, model card, and Kaggle
-metadata, then walks you through the manual upload. Re-check the endpoint before
-your final submission in case it ships.
-
-## Step 0: export the adapted dataset
-
-Download the processed rows with the SDK, then verify them.
-
-```python
-import os
-from adaption import Adaption
-
-client = Adaption(
-    base_url=os.environ["ADAPTION_BASE_URL"],
-    api_key=os.environ["ADAPTION_API_KEY"],
-)
-url = client.datasets.download(dataset_id)   # presigned download URL
-print(url)
-```
-
-Save the file locally. Read it back with `utf-8-sig` and resave as plain `utf-8`
-with no BOM so neither Hugging Face nor Kaggle chokes on the first column. See
-[gotchas.md](gotchas.md) on BOM encoding.
-
-## Step 1: generate cards and metadata
+## 1. Get the rows and read them
 
 ```bash
-adaption-kit publish ./adapted_dataset.csv
+adaption-kit fetch 2 --out release/data.jsonl
+adaption-kit lint release/data.jsonl --prompt question --completion answer
 ```
 
-This produces:
+Use the column names in the downloaded file. They can differ from the ones you uploaded.
 
-- `README.md` dataset card (Hugging Face front matter plus description),
-- a model card if you are releasing weights,
-- `dataset-metadata.json` for Kaggle, with **taxonomy safe tags only**.
-
-Record your `improvement_percent` in the cards. The AutoScientist Challenge
-requires a measurable percentage improvement versus the baseline, so make it
-visible and reproducible.
-
-## Step 2: release to Hugging Face
+## 2. Write the card
 
 ```bash
-pip install huggingface_hub
-huggingface-cli login   # paste a write token
+adaption-kit card dataset --title "My dataset" --license cc-by-4.0 --summary "What it is" --out release
+adaption-kit card kaggle --title "My dataset" --license "CC-BY-4.0" --kaggle-slug you/my-dataset --out release
 ```
 
-Upload the dataset (and weights, if any):
+The licence is the licence of your source data, not of this tool. If you don't know it, find out first.
+
+If you give a quality score, say who measured it. Adaption's score compares the data before and after its own rewrite. It is not a test on unseen data.
+
+## 3. Push
 
 ```bash
-huggingface-cli upload <your-username>/<repo-name> ./adapted_dataset.csv
-huggingface-cli upload <your-username>/<repo-name> ./README.md
+adaption-kit publish release --hf-repo you/my-dataset --kaggle-slug you/my-dataset
 ```
 
-Or push a whole folder:
+Both stay private until you change that on their sites. `publish` stops if it sees a file that usually holds a key, like `.env`. It can't see a key pasted inside your data.
 
-```bash
-huggingface-cli upload <your-username>/<repo-name> ./release_folder --repo-type=dataset
-```
+## 4. Before you make it public
 
-Then open the public Hugging Face URL in a logged out browser to confirm it is
-visible and the card renders.
-
-## Step 3: release to Kaggle
-
-```bash
-pip install kaggle
-# Put kaggle.json (API token) in ~/.kaggle/ (or %USERPROFILE%\.kaggle\ on Windows)
-```
-
-Use the generated `dataset-metadata.json`. Tags must come from the Kaggle
-**taxonomy** only. Valid tags for this kind of work include `marketing`, `nlp`,
-`text generation`, `business`, and `internet`. Do not invent tags or use your
-project name as a tag.
-
-```bash
-kaggle datasets create -p ./release_folder
-```
-
-To update an existing dataset:
-
-```bash
-kaggle datasets version -p ./release_folder -m "Adapted with Adaptive Data, +X.X% improvement"
-```
-
-**Kaggle datasets are private by default.** Open the dataset settings on Kaggle and
-toggle it to public. A private dataset does not count as released. Verify by opening
-the public URL in a logged out browser.
-
-## Pre-submission checklist
-
-Tick every box before you submit.
-
-- [ ] You ran `estimate=True` before the final real run and the cost was expected.
-- [ ] The winning config was chosen by changing one knob at a time on pilots.
-- [ ] `get_evaluation(...).status == "succeeded"` and you recorded
-      `improvement_percent`.
-- [ ] The improvement is a measurable percentage versus a stated baseline, and it
-      is reproducible.
-- [ ] The dataset was exported with `download` and resaved as plain `utf-8`
-      (no BOM).
-- [ ] Hugging Face release is **public** and the dataset card renders, with the
-      improvement number stated.
-- [ ] Kaggle release uses **taxonomy tags only** and is toggled **public**.
-- [ ] Both public URLs open in a logged out browser.
-- [ ] No API key, write token, or internal base URL is committed anywhere in the
-      release or the repo.
-- [ ] `ADAPTION_BASE_URL` and `ADAPTION_API_KEY` are read from the environment, not
-      hardcoded.
-- [ ] Cards state clearly that adaption-devkit is community and unofficial, not
-      affiliated with or endorsed by Adaption Labs.
-- [ ] You re-checked whether the `publish` endpoint still returns `501` (in case it
-      shipped and you can use it instead).
-
-## If something is wrong
-
-- 501 from publish: expected. Release by hand as above.
-- Kaggle rejects tags: use taxonomy tags only.
-- Dataset invisible: it is private. Toggle public.
-- Garbled first column: BOM. Resave as plain `utf-8`.
-
-See [gotchas.md](gotchas.md) for the full troubleshooting list.
+- [ ] You read 50 random rows. No names, emails, phone numbers or keys.
+- [ ] You're allowed to share the source data.
+- [ ] The card says where the data came from and what it's bad at.
+- [ ] No test rows inside the training rows: `lint --test`.
+- [ ] The page opens in a private browser window.

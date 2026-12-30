@@ -31,7 +31,7 @@ here, confirm it exists in the Kaggle taxonomy before using it.
 
 ## Privacy default
 
-New Kaggle datasets are private until you toggle them public. The hackathon requires a public
+New Kaggle datasets are private until you toggle them public. A release needs a public
 release, so remember to flip visibility to public after the upload succeeds and you have confirmed
 the files and card look right.
 

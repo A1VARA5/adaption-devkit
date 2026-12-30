@@ -21,8 +21,11 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
+
+from .client import KitError
 
 # Extensions we recognize, grouped by handler.
 _CSV_EXT = {".csv"}
@@ -31,11 +34,11 @@ _PARQUET_EXT = {".parquet"}
 _SUPPORTED = _CSV_EXT | _JSONL_EXT | _PARQUET_EXT
 
 
-class UnsupportedFormat(ValueError):
+class UnsupportedFormat(KitError, ValueError):
     """Raised when a file extension is not one we can read or write."""
 
 
-class OptionalDependencyMissing(RuntimeError):
+class OptionalDependencyMissing(KitError, RuntimeError):
     """Raised when a format needs a package that is not installed (pyarrow)."""
 
 
@@ -60,6 +63,9 @@ def convert_file(src: str, dst: str) -> int:
     if not src_path.exists():
         raise FileNotFoundError("input file does not exist: " + str(src_path))
 
+    if src_path.resolve() == dst_path.resolve():
+        raise KitError("The output is the input file. Choose another name.", code=2)
+
     src_ext = src_path.suffix.lower()
     dst_ext = dst_path.suffix.lower()
     if src_ext not in _SUPPORTED:
@@ -77,10 +83,32 @@ def convert_file(src: str, dst: str) -> int:
 
     rows, columns = _read(src_path, src_ext)
 
-    if dst_path.parent and not dst_path.parent.exists():
-        dst_path.parent.mkdir(parents=True, exist_ok=True)
+    return save_rows(dst_path, rows, columns)
 
-    return _write(dst_path, dst_ext, rows, columns)
+
+def check_name(path: Path) -> None:
+    """Stop before the work if the result could not be written under this name."""
+    if path.suffix.lower() not in _SUPPORTED:
+        raise KitError(f"cannot write '{path.suffix}' files. Use .csv, .jsonl or .parquet.", code=2)
+    if path.is_dir():
+        raise KitError(f"{path} is a folder.", code=2)
+
+
+def save_rows(path: Path, rows: List[Dict[str, Any]], columns: List[str]) -> int:
+    """Write rows in the format of the file name. The name only appears once the whole file is written."""
+    check_name(path)
+    ext = path.suffix.lower()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(path.name + ".part")
+    try:
+        count = _write(part, ext, rows, columns)
+        os.replace(part, path)
+    except (ValueError, TypeError) as exc:
+        reason = " ".join(str(exc).split())[:200]
+        raise KitError(f"could not write {path.name}: {reason}") from exc
+    finally:
+        part.unlink(missing_ok=True)
+    return count
 
 
 # ---------------------------------------------------------------------------
@@ -89,40 +117,11 @@ def convert_file(src: str, dst: str) -> int:
 
 
 def _read(path: Path, ext: str) -> Tuple[List[Dict[str, Any]], List[str]]:
-    if ext in _CSV_EXT:
-        return _read_csv(path)
-    if ext in _JSONL_EXT:
-        return _read_jsonl(path)
-    if ext in _PARQUET_EXT:
-        return _read_parquet(path)
-    raise UnsupportedFormat("unsupported input extension '" + ext + "'")
+    from .preflight import _load_rows
 
-
-def _read_csv(path: Path) -> Tuple[List[Dict[str, Any]], List[str]]:
-    with path.open("r", encoding="utf-8-sig", newline="") as fh:
-        reader = csv.DictReader(fh)
-        columns = list(reader.fieldnames or [])
-        rows = [dict(r) for r in reader]
-    return rows, columns
-
-
-def _read_jsonl(path: Path) -> Tuple[List[Dict[str, Any]], List[str]]:
-    rows: List[Dict[str, Any]] = []
-    columns: List[str] = []
-    seen = set()
-    with path.open("r", encoding="utf-8-sig") as fh:
-        for line in fh:
-            line = line.strip()
-            if not line:
-                continue
-            obj = json.loads(line)
-            if not isinstance(obj, dict):
-                obj = {"value": obj}
-            rows.append(obj)
-            for key in obj:
-                if key not in seen:
-                    seen.add(key)
-                    columns.append(key)
+    _, rows, columns = _load_rows(path)
+    if not rows:
+        raise KitError(f"{path.name} has no rows.", code=2)
     return rows, columns
 
 
@@ -152,6 +151,14 @@ def _write(
     raise UnsupportedFormat("unsupported output extension '" + ext + "'")
 
 
+def _as_text(value: Any) -> str:
+    """Dates and decimals as text. Pictures and sound have no text form."""
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        raise KitError("there is binary data in it, such as pictures or sound, and .csv and .jsonl can't hold that. "
+                       "Keep it as .parquet, or leave that column out.")
+    return str(value)
+
+
 def _csv_cell(value: Any) -> str:
     """Render a cell for CSV. Nested JSON values are serialized compactly so a
     round trip keeps the data rather than writing Python repr."""
@@ -160,10 +167,10 @@ def _csv_cell(value: Any) -> str:
     if isinstance(value, str):
         return value
     if isinstance(value, (list, dict)):
-        return json.dumps(value, ensure_ascii=False, sort_keys=True)
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, default=_as_text)
     if isinstance(value, bool):
         return "true" if value else "false"
-    return str(value)
+    return _as_text(value)
 
 
 def _write_csv(path: Path, rows: List[Dict[str, Any]], columns: List[str]) -> int:
@@ -188,7 +195,7 @@ def _write_csv(path: Path, rows: List[Dict[str, Any]], columns: List[str]) -> in
 def _write_jsonl(path: Path, rows: List[Dict[str, Any]]) -> int:
     with path.open("w", encoding="utf-8", newline="\n") as fh:
         for row in rows:
-            fh.write(json.dumps(row, ensure_ascii=False, sort_keys=False))
+            fh.write(json.dumps(row, ensure_ascii=False, default=_as_text))
             fh.write("\n")
     return len(rows)
 

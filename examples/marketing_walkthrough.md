@@ -1,5 +1,9 @@
 # Marketing walkthrough: a brand voice dataset from raw CSV to a published release
 
+> **Written for version 0.1.** The commands work with this version, but what they
+> print looks different now, and a dataset ID is a long UUID, not `ds_...`.
+> Start with the [quickstart](../guides/quickstart.md). It's newer and shorter.
+
 This is a full, copy and paste path. You start from a raw CSV of brand voice
 examples, check your setup, get a column mapping, lint and fix a warning,
 quote the cost, run a small pilot, read the improvement number, then release
@@ -280,7 +284,7 @@ and minutes without spending anything. For marketing, the levers are
 ```bash
 adaption-kit estimate ds_8f3c1a2b9d \
     --prompt instruction --completion response \
-    --deduplication --prompt-rephrase
+    --prompt-rephrase
 ```
 
 Illustrative output:
@@ -300,16 +304,16 @@ free, and you fix it before paying.
 ## 9. Pilot run: small max_rows first
 
 Never run the full corpus first. Pilot with a small `--max-rows`, read the
-number, and only then scale. `--pilot` caps the run (default 200 rows); here we
-set it small to keep the first real run cheap. `--wait` polls both the run and
+number, and only then scale. `--pilot` is 200 rows; here we
+set `--max-rows` lower to keep the first real run cheap. `adaption-kit wait` polls both the run and
 the evaluation so you get `improvement_percent` in one shot.
 
 ```bash
 adaption-kit run ds_8f3c1a2b9d \
     --prompt instruction --completion response \
-    --pilot --max-rows 8 \
-    --deduplication --prompt-rephrase \
-    --wait
+    --max-rows 8 \
+    --prompt-rephrase
+adaption-kit wait
 ```
 
 Illustrative output:
@@ -376,6 +380,7 @@ above so the number is visible and reproducible.
 
 ```bash
 adaption-kit card dataset \
+    --license cc-by-4.0 \
     --title "BrandVoice" \
     --summary "Adapted marketing brand voice corpus." \
     --tags marketing,nlp \
@@ -398,6 +403,7 @@ from the accepted set (`marketing`, `nlp`, `text generation`, `business`,
 
 ```bash
 adaption-kit card kaggle \
+    --license CC-BY-4.0 \
     --title "BrandVoice" \
     --kaggle-slug a1vara5/brandvoice \
     --tags marketing,business \
@@ -445,8 +451,8 @@ client = Adaption(
     base_url=os.environ["ADAPTION_BASE_URL"],
     api_key=os.environ["ADAPTION_API_KEY"],
 )
-url = client.datasets.download("ds_8f3c1a2b9d")   # presigned download URL
-print(url)
+# adaption >= 0.9.0 returns the file itself, not a URL
+client.datasets.download("ds_8f3c1a2b9d", file_format="csv").write_to_file("adapted.csv")
 ```
 
 ## 13. publish: release by hand to HF and Kaggle
@@ -487,7 +493,7 @@ Two honest follow ups:
 3. `adaption-kit lint ... --prompt instruction --completion response` and fix the warning.
 4. Upload the cleaned file to get a `DATASET_ID`.
 5. `adaption-kit estimate DATASET_ID ...` to quote the cost.
-6. `adaption-kit run DATASET_ID ... --pilot --max-rows 8 --wait` to pilot and read `improvement_percent`.
+6. `adaption-kit run DATASET_ID ... --max-rows 8` and `adaption-kit wait` to pilot and read `improvement_percent`.
 7. Change one knob, re-estimate, re-pilot, keep what helps, then scale.
 8. `adaption-kit card` and `adaption-kit cover` for the release assets.
 9. `adaption-kit publish ./release --hf-repo ... --kaggle-slug ...` and toggle Kaggle public.

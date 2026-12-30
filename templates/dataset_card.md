@@ -53,7 +53,7 @@ from adaption import Adaption
 client = Adaption(api_key="pt_live_...")
 ds = client.datasets.upload_file("PLACEHOLDER.jsonl", name="PLACEHOLDER-name")
 
-run = client.datasets.run(
+run = client.datasets.adapt(
     ds.dataset_id,
     column_mapping={"prompt": "prompt", "completion": "completion", "context": ["context"]},
     recipe_specification={"recipes": {"deduplication": True, "prompt_rephrase": True}},

@@ -10,6 +10,49 @@ endorsed by Adaption Labs.
 
 ## [Unreleased]
 
+### Added
+
+- `compare` shows what a finished run did to your answers: lost labels, broken JSON, missing numbers, links that came from nowhere.
+- `guides/what-i-learned.md`, and `AGENTS.md` for people who let a coding agent use this.
+- `upload`, `train`, `jobs`, `wait` and `fetch`. Every job is written to `.adaption/jobs` before the request leaves, so it can be found again after a crash, a dropped line or a closed window.
+- `lint --test FILE` finds test questions that are copies or near copies of training rows.
+- `lint` finds filler answers, the same prompt with different answers, one answer repeated everywhere, and garbled text. With no column names it guesses them. It reads Parquet.
+- `train` shows the price and the number of usable rows first.
+- `wait JOB --id ID` tells the tool which run an unclear training job is.
+
+### Changed
+
+- `run` shows the price and asks. In scripts, pass `--max-credits N`. `--wait` and `--idempotency-key` are gone: use `adaption-kit wait`.
+- Paid requests are sent once. The SDK's own two resends are switched off for them.
+- `card` needs `--license`. It used to write Apache-2.0 on everybody's data.
+- `run.download` takes an `out_path` and writes the file to disk.
+- The `sdk` extra is `adaption>=0.14.0,<0.22`.
+
+### Fixed
+
+- `train` refuses the rows of a job that failed, is still running or was replaced by a later one.
+- `wait` could take the failure or the rows of an earlier run for the new one, when both use the same dataset ID.
+- `verify` called right answers wrong over a missing percent sign, and took the first answer on a line for the last.
+- `convert` wrote pictures as text nobody can open. It now stops and says so.
+- A wrong `--out` name is refused before the work, not after.
+- `publish` without `--public` no longer adds files to a Kaggle dataset that is already public.
+- `publish` could put private data into a Hugging Face repo that was already public, and called a refused Kaggle upload a success.
+- `verify` accepted code whose tests never ran, and maths that was close but wrong. Rows it can't check are now counted on their own and not as wrong.
+- A CSV with unquoted commas passed `lint` with its answers in the wrong column.
+- `verify --kind math` without a gold column compared answers with themselves and called them all correct. It fails now.
+- `verify`, `decontaminate` and `convert` could overwrite the input file. They refuse.
+- `verify --kind code`: code could print its own pass mark and could read your API key.
+- A mistyped column name in `lint` was ignored. It fails now.
+- Answers without prompts passed `lint`, and the API refuses them. They fail now.
+- `suggest` picked the mostly empty `input` column in instruction, input, output files.
+- `decontaminate` could not read any alphabet except English, and a shared instruction deleted every row. It fails now if a big part of the file would go.
+- A missing benchmark file gave a clean result. It fails now.
+- Files that are not UTF-8, broken JSON and unknown types gave a traceback. They give one line.
+- `--no-deduplication` is gone, because Adaption refuses it.
+- `publish` stops when the folder holds a file such as `.env`.
+- Cards called Adaption's score a held out test. It isn't one.
+- Guides: the 503 host advice, answers without prompts, and the safety filter were out of date.
+
 ## [0.2.0] - 2026-07-17
 
 ### Added

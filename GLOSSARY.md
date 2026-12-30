@@ -54,14 +54,14 @@ cheaply before scaling to the full corpus. Iterate on pilots, then lock the
 winner.
 
 **improvement_percent.** The headline number from evaluation: how much the adapted
-model improved over the baseline. It is what the AutoScientist Challenge is scored
-on. Evaluation runs on its own schedule, so you poll for it separately.
+dataset scored over the source data. Evaluation runs on its own schedule, so you poll for it separately.
 
 **Adaptive Data.** Adaption's platform that jointly optimizes data and training to
 adapt frontier models. Its lifecycle is ingest, adapt, evaluate, export, publish.
 
-**AutoScientist.** Adaption's offering and the challenge this kit was built around,
-where a measurable percentage improvement over a baseline is the goal.
+**AutoScientist.** Adaption's automated training loop: it takes an adapted dataset,
+trains a model, evaluates it against the base model (`best_win_rate`), and iterates
+on the recipe. This kit was first built for the 2026 AutoScientist Challenge.
 
 **Dataset card.** The README that ships with a published dataset, describing what
 it is, how it was built, and its measured improvement. `adaption-kit card dataset`
