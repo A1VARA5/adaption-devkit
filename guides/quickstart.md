@@ -1,154 +1,89 @@
-# Quickstart: zero to first adaptation in about 5 minutes
+# Quickstart
 
-This guide takes you from nothing to your first Adaptive Data run, with a real
-`improvement_percent` number to read at the end.
-
-> **adaption-devkit** is a community, unofficial, open source toolkit (Apache-2.0)
-> by Aivaras Navardauskas (MANIFESTA), GitHub `A1VARA5`. It is **not affiliated
-> with or endorsed by Adaption Labs**. The official SDK is the `adaption` package;
-> this devkit only wraps it with convenience tooling.
-
-## 0. What you need
-
-- Python 3.10 or newer.
-- An Adaption API key.
-- A small data file to start with (`.csv`, `.json`, `.jsonl`, or `.parquet`).
+You need Python 3.10 or newer, an Adaption API key and a data file (`.csv`, `.jsonl` or `.json`, and `.parquet` if you install with `".[sdk,parquet]"`).
 
 ## 1. Install
 
 ```bash
-pip install adaption          # the official SDK
-pip install adaption-kit      # this community toolkit (provides the adaption-kit CLI)
+git clone https://github.com/A1VARA5/adaption-devkit.git
+cd adaption-devkit
+pip install -e ".[sdk]"
 ```
 
-If you are working from a checkout of this repo instead:
+Set the key. On macOS and Linux:
 
 ```bash
-pip install -e .
+export ADAPTION_API_KEY="your-key"
 ```
 
-## 2. Set your environment variables
-
-The SDK reads two environment variables. Never hard-code your key or host in code
-you plan to share.
-
-macOS / Linux:
-
-```bash
-export ADAPTION_BASE_URL="https://api.prod.adaptionlabs.ai"
-export ADAPTION_API_KEY="pt_live_your_key_here"
-```
-
-Windows PowerShell:
+In PowerShell:
 
 ```powershell
-$env:ADAPTION_BASE_URL = "https://api.prod.adaptionlabs.ai"
-$env:ADAPTION_API_KEY  = "pt_live_your_key_here"
+$env:ADAPTION_API_KEY = "your-key"
 ```
 
-`ADAPTION_BASE_URL` must be configurable through this variable. Set it to whatever
-host your account was issued. Do not commit a base URL into source control.
-
-## 3. Sanity-check your data before spending anything
-
-The devkit ships a linter that catches the mistakes that waste credits (duplicate
-prompts, wrong encoding, empty anchors) before you ever call the API.
+Or put `ADAPTION_API_KEY=your-key` in a file called `.env` in the folder you work in, and make sure git ignores it. Then:
 
 ```bash
-adaption-kit lint training_data.csv
+adaption-kit doctor
 ```
 
-Read the report. If it warns about duplicate prompts, see
-[gotchas.md](gotchas.md) on deduplication collapse before continuing.
+## 2. Check the file, free
 
-## 4. First run, always with estimate=True
-
-Your first call to the platform should never start a real run. Quote the cost
-first. `estimate=True` validates your mapping and returns a credit and time
-estimate without consuming credits.
-
-```python
-import os
-from adaption import Adaption
-
-client = Adaption(
-    base_url=os.environ["ADAPTION_BASE_URL"],
-    api_key=os.environ["ADAPTION_API_KEY"],
-)
-
-# Upload the local file. This returns a dataset id.
-result = client.datasets.upload_file("training_data.csv", name="my-first-dataset")
-dataset_id = result.dataset_id
-
-# Estimate only. No credits are spent here.
-quote = client.datasets.run(
-    dataset_id,
-    column_mapping={"prompt": "instruction", "completion": "response"},
-    estimate=True,
-)
-print("estimated credits:", quote.estimated_credits_consumed)
-print("estimated minutes:", quote.estimated_minutes)
+```bash
+adaption-kit lint data.csv --test test.csv
 ```
 
-If the mapping is wrong, the estimate call tells you now, for free. Fix it and
-estimate again. See [column-mapping.md](column-mapping.md) to pick the right mapping.
+Without column names it guesses and tells you the guess. Fix every FAIL. Read every WARN.
 
-## 5. Pilot run on a few hundred rows
+## 3. Upload
 
-When the estimate looks acceptable, do a small pilot, not the full corpus. Cap the
-rows with `job_specification.max_rows`. This keeps the first real run cheap.
-
-```python
-run = client.datasets.run(
-    dataset_id,
-    column_mapping={"prompt": "instruction", "completion": "response"},
-    recipe_specification={"recipes": {"deduplication": True}},
-    job_specification={"max_rows": 300},
-    estimate=False,   # this one spends credits
-)
-print("run id:", run.run_id)
-
-# Wait for the adaptation run to finish.
-status = client.datasets.wait_for_completion(dataset_id, timeout=1800)
-print("run status:", status.status)   # "succeeded" or "failed"
+```bash
+adaption-kit upload data.csv --prompt question --completion answer
 ```
 
-## 6. Read the improvement number
+This is job 1. Uploading is free. If your rows are ready and you only want to train, add `--raw` and go to step 6.
 
-Evaluation runs on its own schedule. The run can report `succeeded` before the
-evaluation finishes, so you poll it separately.
+## 4. Try 200 rows
 
-```python
-import time
-
-ev = client.datasets.get_evaluation(dataset_id)
-while ev.status in ("pending", "running"):
-    time.sleep(5)
-    ev = client.datasets.get_evaluation(dataset_id)
-
-if ev.status == "succeeded" and ev.quality:
-    print("score before:", ev.quality.score_before)
-    print("score after: ", ev.quality.score_after)
-    print("improvement_percent:", ev.quality.improvement_percent)
+```bash
+adaption-kit run 1 --prompt question --completion answer --pilot
+adaption-kit wait
+adaption-kit fetch --out pilot.jsonl
 ```
 
-`improvement_percent` is the headline number for dataset quality. The trained
-model's own number is AutoScientist's `best_win_rate`; read both.
+It shows the price and waits for your yes. Then see what it did to your answers:
 
-## 7. Where to go next
+```bash
+adaption-kit compare pilot.jsonl --out read-these.csv
+```
 
-- The pilot improved the score: lock the config and scale up. Remove `max_rows`
-  (or raise it), estimate again, then run the full corpus.
-- Pick better knobs for your domain: [recipes-and-controls.md](recipes-and-controls.md).
-- Ship the result to Hugging Face and Kaggle: [release-checklist.md](release-checklist.md).
-- Something behaved unexpectedly: [gotchas.md](gotchas.md).
+Read the rows it picked and 20 others. The quality score is Adaption grading its own rewrite, so your own eyes count for more.
 
-## The whole loop in one place
+## 5. Run everything
 
-1. `adaption-kit lint data.csv` to clean the data.
-2. `run(..., estimate=True)` to quote the cost.
-3. `run(..., job_specification={"max_rows": 300})` to pilot.
-4. `get_evaluation(...)` to read `improvement_percent`.
-5. Change one knob, re-pilot, compare. Keep what helps.
-6. Scale the winning config to the full corpus.
-7. Release to Hugging Face and Kaggle by hand.
+The same command without `--pilot`. That's job 3. Change one setting at a time, or you won't know what helped.
+
+```bash
+adaption-kit wait
+```
+
+## 6. Train
+
+```bash
+adaption-kit train 3
+adaption-kit wait
+adaption-kit fetch
+```
+
+`3` is the job whose rows you want to train on. Job 2 was only the 200 row test. `adaption-kit jobs` shows the list.
+
+The win rate says how often the trained model's answers were preferred over the same model without training. Test both on your own questions that were never in the training file.
+
+## If something breaks
+
+- You closed the window, or the internet died: `adaption-kit wait` carries on. Don't start the job again.
+- It says "unclear": the line dropped during a launch. `adaption-kit wait` checks whether the job exists.
+- It says you already sent exactly this: it's right. Add `--again` only if you want to pay again.
+
+More in [things that go wrong](./gotchas.md).

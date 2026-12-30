@@ -31,15 +31,16 @@ Repository = "https://github.com/A1VARA5/adaption-devkit"
 Issues = "https://github.com/A1VARA5/adaption-devkit/issues"
 
 [project.optional-dependencies]
-sdk = ["adaption>=0.9.0"]
+sdk = ["adaption>=0.14.0,<0.22", "zstandard>=0.22; python_version < '3.14'"]
 hf = ["huggingface_hub>=0.20"]
 kaggle = ["kaggle>=1.6"]
 cover = ["playwright>=1.40"]
 parquet = ["pyarrow>=14.0"]
 verify = ["sympy>=1.12"]
-dev = ["pytest>=7.0", "ruff>=0.4"]
+dev = ["pytest>=7.0", "ruff>=0.4", "zstandard>=0.22; python_version < '3.14'"]
 all = [
-    "adaption>=0.9.0",
+    "adaption>=0.14.0,<0.22",
+    "zstandard>=0.22; python_version < '3.14'",
     "huggingface_hub>=0.20",
     "kaggle>=1.6",
     "playwright>=1.40",

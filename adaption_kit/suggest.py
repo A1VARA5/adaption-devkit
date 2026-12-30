@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from .preflight import _cell_text, _load_rows, lint_dataset
+from .preflight import _cell_text, _load_rows
 
 # Header tokens that hint at each role. Matched case insensitively as substrings.
 _PROMPT_TOKENS = (
@@ -137,8 +137,6 @@ class SuggestResult:
         label = {
             "both": "prompt + completion (instruction plus answer pairs)",
             "prompt": "prompt only (platform generates completions)",
-            "completion": "completion only (high quality answers corpus; "
-            "platform synthesizes prompts)",
             "chat": "chat (multi turn conversations)",
         }.get(self.anchor, self.anchor)
         lines.append("recommended anchor: " + label)
@@ -267,7 +265,7 @@ def suggest_mapping(path: "str | Path") -> SuggestResult:
                 "it as chat. Do not also map prompt, completion, or context."
             )
             result.notes.append(
-                "Recipes to consider: deduplication on. Brand controls: a "
+                "Brand controls to consider: a "
                 "blueprint for voice if the assistant turns need a consistent "
                 "persona."
             )
@@ -278,15 +276,22 @@ def suggest_mapping(path: "str | Path") -> SuggestResult:
     if not candidates:
         candidates = list(columns)
 
+    def filled(col: str) -> float:
+        return sum(bool(_cell_text(r.get(col))) for r in rows) / len(rows)
+
+    # In the common instruction, input, output layout the input is extra text for the instruction.
+    named = {c.strip().lower(): c for c in columns}
+    beside = named.get("input") if "instruction" in named else None
+
     prompt_scores: List[Tuple[int, float, str]] = []
     completion_scores: List[Tuple[int, float, str]] = []
     for col in candidates:
         avg = _avg_len(rows, col)
         ps = _header_score(col, _PROMPT_TOKENS)
         cs = _header_score(col, _COMPLETION_TOKENS)
-        if ps:
+        if ps and col != beside and filled(col) >= 0.5:
             prompt_scores.append((ps, avg, col))
-        if cs:
+        if cs and filled(col) >= 0.5:
             completion_scores.append((cs, avg, col))
 
     # Best header matches first, then by length as a tiebreaker.
@@ -329,8 +334,7 @@ def suggest_mapping(path: "str | Path") -> SuggestResult:
             completion_col = text_cols[0][0]
             result.notes.append(
                 "Only one free text column ('" + str(text_cols[0][0]) + "') was "
-                "found and no question column; treating it as a high quality "
-                "answers corpus (completion only)."
+                "found and no question column."
             )
 
     # --- context columns ---------------------------------------------------
@@ -339,7 +343,7 @@ def suggest_mapping(path: "str | Path") -> SuggestResult:
     for col in candidates:
         if col in chosen:
             continue
-        if _header_score(col, _CONTEXT_TOKENS) >= 2:
+        if _header_score(col, _CONTEXT_TOKENS) >= 2 or (col == beside and filled(col) > 0):
             context_cols.append(col)
     result.context_cols = context_cols
 
@@ -352,7 +356,12 @@ def suggest_mapping(path: "str | Path") -> SuggestResult:
         result.confident = True
     elif completion_col and not prompt_col:
         result.anchor = "completion"
-        result.confident = True
+        result.confident = False
+        result.notes.append(
+            "Only an answer column was found ('" + completion_col + "'). Adaption's API needs a prompt column. "
+            "Add one, or start in the web app, which can write prompts for bare answers."
+        )
+        return result
     elif prompt_col and not completion_col:
         result.anchor = "prompt"
         result.confident = True
@@ -364,35 +373,6 @@ def suggest_mapping(path: "str | Path") -> SuggestResult:
             "content."
         )
         return result
-
-    # --- sanity check the anchor uniqueness via preflight ------------------
-    try:
-        report = lint_dataset(
-            p,
-            prompt=prompt_col,
-            completion=completion_col,
-            context=context_cols or None,
-        )
-        if report.anchor:
-            rate = report.unique_anchor_rate
-            if rate < 0.5 and report.anchor == "prompt":
-                result.notes.append(
-                    "Heads up: only "
-                    + str(round(rate * 100, 1))
-                    + "% of the prompt anchor values are unique, so "
-                    "deduplication (always on, keyed on the prompt) would "
-                    "collapse many rows. If the prompts are templated, consider "
-                    "completion only instead."
-                )
-            elif rate >= 0.95 and report.anchor in ("prompt", "completion"):
-                result.notes.append(
-                    str(round(rate * 100, 1))
-                    + "% of the anchor values are unique; dedup impact is "
-                    "minimal."
-                )
-    except Exception:
-        # Linting is advisory here; never let it break the suggestion.
-        pass
 
     # --- recipe and brand control hints ------------------------------------
     _add_recipe_notes(result)
@@ -409,14 +389,8 @@ def _add_recipe_notes(result: SuggestResult) -> None:
             "data also consider the hallucination_mitigation brand control."
         )
 
-    if result.anchor == "completion":
-        result.notes.append(
-            "Completion only means the platform synthesizes a prompt per "
-            "answer, which is the escape hatch when prompts would be templated."
-        )
-
     result.notes.append(
-        "Recipes to consider: deduplication on almost always; prompt_rephrase "
+        "Recipes to consider: prompt_rephrase "
         "for more prompt variety (skip it if prompts are gold and must stay "
         "verbatim); reasoning_traces for math, code, science, legal, or finance."
     )

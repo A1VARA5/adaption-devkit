@@ -4,27 +4,20 @@ Column mapping is the single most important choice in a run. Get it right first;
 everything else builds on it. This guide gives you a decision tree and a worked
 example for each case.
 
-> **adaption-devkit** is a community, unofficial toolkit (Apache-2.0) by Aivaras
-> Navardauskas (MANIFESTA), GitHub `A1VARA5`. Not affiliated with or endorsed by
-> Adaption Labs.
-
 ## The rule that governs everything
 
-A run needs **at least one anchor**: a `prompt` column **or** a `completion`
-column. From there:
+The API needs a **`prompt`** column (or `chat`). From there:
 
 - `prompt` only: the platform **generates** completions for your prompts.
-- `completion` only: the platform **synthesizes** a matching prompt for each
-  high quality answer.
+- `completion` only: the API refuses it. Only the web app can write prompts for bare answers.
 - `prompt` + `completion`: the platform adapts both. Most common.
 - `context` is a **list** of columns, passed at generation as grounding.
 - `chat` is **mutually exclusive** with `prompt`, `completion`, and `context`.
 
 Two facts that change your decision:
 
-1. **Deduplication is always on and keys on the prompt.** Templated prompts that
-   only vary in `context` collapse to one row. Either make prompts unique or go
-   completion only.
+1. **Duplicates are always removed.** The docs say "exact duplicate rows" in one place and "duplicate prompts" in
+   another, so prompts that only differ in `context` may collapse. Run a small pilot and count the rows.
 2. `prompt` and `completion` cells accept plain text **or** JSON chat-turn arrays.
 
 ## Decision tree
@@ -43,7 +36,7 @@ Is your data multi turn conversations (a messages list per row)?
     |        -> map {"prompt": <question col>, "completion": <answer col>}
     |
     +-- YES, but you only have the answers (no questions)
-    |        -> map {"completion": <answer col>}   (prompts get synthesized)
+    |        -> add a prompt column, or start in the web app
     |
     +-- NO, you only have prompts/questions
              -> map {"prompt": <prompt col>}       (completions get generated)
@@ -54,7 +47,7 @@ Then: is each answer grounded in source passages you want used?
 
 Before you run, ask: are my prompts unique?
     +-- NO (templated, vary only in context) -> dedup will collapse them.
-            Make prompts unique OR drop the prompt and go completion only.
+            Make the prompts unique, for example by putting the context in them.
 ```
 
 ## Case 1: instruction + answer pairs
@@ -98,28 +91,9 @@ column_mapping={"prompt": "query"}
 
 The platform generates a completion for each prompt. Prompts must be distinct.
 
-## Case 3: completion only (high quality answers corpus)
+## Case 3: only answers
 
-You have a corpus of answers you trust but no questions. This is also the **escape
-hatch for deduplication collapse**: when your prompts would be templated and
-identical, drop the prompt entirely and let the platform synthesize a distinct
-prompt per answer.
-
-Data:
-
-| answer                                                        |
-|---------------------------------------------------------------|
-| Our brand voice is warm, direct, and never over promises.     |
-| For B2B emails, lead with the outcome, then the proof point.  |
-
-Mapping:
-
-```python
-column_mapping={"completion": "answer"}
-```
-
-Use this when your answers are gold and the questions are obvious, missing, or
-would otherwise all be the same.
+The API needs a prompt. Write one per answer yourself, or start in the web app, which can do it.
 
 ## Case 4: RAG / grounded with context
 
@@ -142,9 +116,9 @@ column_mapping={
 }
 ```
 
-Context columns can carry images for multimodal grounding. Important: if your
-`query` text is the same across many rows and only the `passage` differs,
-deduplication still collapses on the prompt. Vary the query, or go completion only.
+Context columns can carry images for multimodal grounding. If your
+`query` text is the same in many rows and only the `passage` differs, run a small
+pilot first and count what comes back.
 
 ## Case 5: chat (multi turn conversations)
 
@@ -171,7 +145,7 @@ Do not also map `prompt`, `completion`, or `context`. `chat` stands alone.
 |---------------------------------|---------------------------------------------------------------|
 | Instruction + answer pairs      | `{"prompt": ..., "completion": ...}`                          |
 | Prompts only                    | `{"prompt": ...}`                                              |
-| High quality answers only       | `{"completion": ...}`                                          |
+| Answers only                    | not possible through the API                                  |
 | RAG / grounded                  | `{"prompt": ..., "context": [...], "completion": ...}`        |
 | Multi turn conversations        | `{"chat": ...}`                                                |
 

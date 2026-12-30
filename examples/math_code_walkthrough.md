@@ -1,5 +1,9 @@
 # Math and code walkthrough: verified reasoning from raw rows to a published release
 
+> **Written for version 0.1.** The commands work with this version, but what they
+> print looks different now, and a dataset ID is a long UUID, not `ds_...`.
+> Start with the [quickstart](../guides/quickstart.md). It's newer and shorter.
+
 This is a full, copy and paste path for a checkable domain. You start from a raw
 file of math and code problems with their solutions, check your setup, get a
 column mapping, lint it, then do the thing that matters most for math and code:
@@ -364,7 +368,7 @@ which adds auditable stepwise reasoning to each completion, plus `deduplication`
 ```bash
 adaption-kit estimate ds_3b91ee07ac \
     --prompt prompt --completion answer \
-    --deduplication --reasoning-traces
+    --reasoning-traces
 ```
 
 Illustrative output:
@@ -384,16 +388,16 @@ free, and you fix it before paying.
 ## 10. Pilot run: small max_rows first
 
 Never run the full corpus first. Pilot with a small `--max-rows`, read the
-number, and only then scale. `--wait` polls both the run and the evaluation so
+number, and only then scale. `adaption-kit wait` polls both the run and the evaluation so
 you get `improvement_percent` in one shot. For math and code, `length: detailed`
 is a sensible starting control to match the expected stepwise answer depth.
 
 ```bash
 adaption-kit run ds_3b91ee07ac \
     --prompt prompt --completion answer \
-    --pilot --max-rows 3 \
-    --deduplication --reasoning-traces \
-    --wait
+    --max-rows 3 \
+    --reasoning-traces
+adaption-kit wait
 ```
 
 Illustrative output:
@@ -462,6 +466,7 @@ verified solutions, decontaminated against the benchmarks you checked.
 
 ```bash
 adaption-kit card dataset \
+    --license cc-by-4.0 \
     --title "VerifiedMath" \
     --summary "Hybrid math and code corpus: real problems with verified solutions, decontaminated against public benchmarks." \
     --tags nlp,text-generation \
@@ -483,6 +488,7 @@ Generate the Kaggle metadata with taxonomy tags only (`nlp`, `text generation`,
 
 ```bash
 adaption-kit card kaggle \
+    --license CC-BY-4.0 \
     --title "VerifiedMath" \
     --kaggle-slug a1vara5/verified-math \
     --tags nlp,internet \
@@ -574,7 +580,7 @@ Two honest follow ups:
 5. `adaption-kit decontaminate ... --against BENCH --out ...` to remove benchmark overlap.
 6. Upload the cleaned file to get a `DATASET_ID`.
 7. `adaption-kit estimate DATASET_ID ...` to quote the cost.
-8. `adaption-kit run DATASET_ID ... --pilot --max-rows 3 --wait` to pilot and read `improvement_percent`.
+8. `adaption-kit run DATASET_ID ... --max-rows 3` and `adaption-kit wait` to pilot and read `improvement_percent`.
 9. Change one knob, re-estimate, re-pilot, keep what helps, then run the full corpus.
 10. `adaption-kit card` and `adaption-kit cover` for the release assets.
 11. `adaption-kit publish ./release --hf-repo ... --kaggle-slug ...` and toggle Kaggle public.

@@ -19,8 +19,8 @@ from adaption_kit.preflight import (
 )
 
 
-def test_clean_unique_completion_only_passes(tmp_path):
-    """A completion only file with all unique answers should PASS."""
+def test_completion_only_fails_because_the_api_refuses_it(tmp_path):
+    """Adaption's API needs a prompt, so answers alone must stop here, before the upload."""
     src = write_csv(
         tmp_path / "clean.csv",
         ["completion"],
@@ -35,7 +35,7 @@ def test_clean_unique_completion_only_passes(tmp_path):
     report = lint_dataset(src, completion="completion")
 
     assert isinstance(report, LintReport)
-    assert report.status == PASS
+    assert report.status == FAIL
     assert report.anchor == "completion"
     assert report.anchor_column == "completion"
     assert report.row_count == 4
@@ -61,7 +61,7 @@ def test_constant_anchor_collapses_to_one_row(tmp_path):
         ],
     )
 
-    report = lint_dataset(src, prompt="prompt", context=["product"])
+    report = lint_dataset(src, prompt="prompt")
 
     assert report.status in (FAIL, WARN)
     # The package treats a constant anchor as a hard FAIL.

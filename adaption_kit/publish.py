@@ -1,8 +1,4 @@
-"""publish.py - the 501 workaround.
-
-Adaption's REST publish endpoint currently returns 501, so a
-required Hugging Face and Kaggle releases are done manually. This module pushes a
-local folder to either or both, using lazy optional imports and env credentials.
+"""publish.py - push a local folder to Hugging Face and/or Kaggle, and stop if it holds a secret file.
 
 Hugging Face:
     HF_TOKEN (or HUGGINGFACE_TOKEN)   - write token
@@ -17,9 +13,15 @@ Kaggle:
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, List, Optional
+
+
+# File names that hold keys. It cannot see a key pasted inside a data file.
+_SECRET = re.compile(
+    r"^(\.env.*|\.netrc|\.pypirc|\.npmrc|id_(rsa|dsa|ecdsa|ed25519)|(kaggle|credentials?|secrets?|tokens?)(\..*)?|.*\.(env|pem|key|pfx|p12))$", re.I)
 
 
 @dataclass
@@ -83,6 +85,9 @@ def publish_to_hf(
         private=private,
         exist_ok=True,
     )
+    if private and not getattr(api.repo_info(hf_repo, repo_type=repo_type), "private", False):
+        raise RuntimeError(f"{hf_repo} already exists and is public, so nothing was uploaded. Make it private first, "
+                           "or publish with --public.")
     api.upload_folder(
         repo_id=hf_repo,
         repo_type=repo_type,
@@ -128,35 +133,37 @@ def publish_to_kaggle(
     api = KaggleApi()
     api.authenticate()  # reads KAGGLE_USERNAME/KAGGLE_KEY or ~/.kaggle/kaggle.json
 
-    existing = _kaggle_dataset_exists(api, kaggle_slug)
-    if existing:
-        api.dataset_create_version(
+    existing = _kaggle_dataset(api, kaggle_slug)
+    if existing is not None:
+        if not public and getattr(existing, "is_private", None) is not True:
+            raise RuntimeError(f"{kaggle_slug} already exists on Kaggle and is public, or Kaggle does not say that it is "
+                               "private. Nothing was uploaded there. Make it private first, or publish with --public.")
+        answer = api.dataset_create_version(
             folder=str(folder_path),
             version_notes="Updated via adaption-kit",
             dir_mode="zip",
         )
     else:
-        api.dataset_create_new(
+        answer = api.dataset_create_new(
             folder=str(folder_path),
             public=public,
             dir_mode="zip",
         )
+    if str(getattr(answer, "status", "ok") or "ok").lower() == "error":  # Kaggle reports this without raising
+        raise RuntimeError("Kaggle refused the upload: " + str(getattr(answer, "error", "") or "no reason given"))
     return kaggle_slug
 
 
-def _kaggle_dataset_exists(api: Any, slug: str) -> bool:
+def _kaggle_dataset(api: Any, slug: str) -> Any:
     try:
         owner, name = slug.split("/", 1)
     except ValueError:
-        return False
-    try:
-        results = api.dataset_list(user=owner, search=name)
-    except Exception:  # noqa: BLE001 - network/auth; treat as "create new"
-        return False
+        return None
+    results = api.dataset_list(user=owner, search=name)
     for ds in results or []:
         if str(getattr(ds, "ref", "")).lower() == slug.lower():
-            return True
-    return False
+            return ds
+    return None
 
 
 def publish(
@@ -165,27 +172,31 @@ def publish(
     kaggle_slug: Optional[str] = None,
     private: bool = True,
 ) -> PublishResult:
-    """Push a folder to Hugging Face and/or Kaggle (manual 501 workaround).
+    """Push a folder to Hugging Face and/or Kaggle from this machine.
 
     At least one of hf_repo or kaggle_slug must be provided.
     """
     if not hf_repo and not kaggle_slug:
         raise ValueError("provide hf_repo and/or kaggle_slug")
 
+    root = Path(folder)
+    secret = [p for p in root.rglob("*") if p.is_file() and _SECRET.search(p.name)]
+    if secret:
+        raise ValueError("these look like secrets, so nothing was uploaded: "
+                         + ", ".join(p.relative_to(root).as_posix() for p in secret[:5]))
+
     result = PublishResult()
-    result.notes.append(
-        "Adaption publish endpoint returns 501; releasing manually."
-    )
 
     if hf_repo:
         result.hf_url = publish_to_hf(folder, hf_repo, private=private)
 
     if kaggle_slug:
-        result.kaggle_ref = publish_to_kaggle(
-            folder, kaggle_slug, public=not private
-        )
-        result.notes.append(
-            "Kaggle datasets stay private until toggled public in the UI."
-        )
+        try:
+            result.kaggle_ref = publish_to_kaggle(folder, kaggle_slug, public=not private)
+        except Exception as exc:
+            if not result.hf_url:
+                raise
+            raise RuntimeError(f"Hugging Face worked ({result.hf_url}), Kaggle did not: {exc}") from exc
+        result.notes.append("A new Kaggle dataset is private unless you used --public.")
 
     return result

@@ -13,9 +13,13 @@ from __future__ import annotations
 
 import csv
 import json
+import re
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from .client import KitError
 
 # Severity levels, ordered worst-last so we can take a max.
 PASS = "PASS"
@@ -32,10 +36,11 @@ LONG_COMPLETION_CHARS = 8000
 # as "almost entirely identical" and fail (it will fully collapse under dedup).
 NEAR_CONSTANT_THRESHOLD = 0.98
 
-# Characters that signal a decoding problem: the classic mojibake marker, the
-# Unicode replacement char, and raw C0 control bytes other than tab/newline.
-_REPLACEMENT_CHAR = "�"
-_MOJIBAKE_MARKERS = ("Ã©", "Ã¨", "Â ", "â")
+class LoadError(KitError, ValueError):
+    """A data file that cannot be read."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, code=2)
 
 
 @dataclass
@@ -199,22 +204,52 @@ def _load_rows(path: Path) -> Tuple[str, List[Dict[str, Any]], List[str]]:
     with ``encoding="utf-8-sig"`` so a byte order mark is stripped safely.
     """
     suffix = path.suffix.lower()
-    if suffix == ".csv":
-        return _load_csv(path)
-    if suffix in (".jsonl", ".ndjson"):
-        return _load_jsonl(path)
-    if suffix == ".json":
-        return _load_json(path)
-    raise ValueError(
-        "unsupported file type '" + suffix + "'. Use .csv, .jsonl, or .json."
-    )
+    try:
+        if suffix == ".csv":
+            return _load_csv(path)
+        if suffix in (".jsonl", ".ndjson"):
+            return _load_jsonl(path)
+        if suffix == ".json":
+            return _load_json(path)
+        if suffix == ".parquet":
+            from .convert import _read_parquet
+
+            rows, columns = _read_parquet(path)
+            return "parquet", rows, columns
+    except UnicodeDecodeError as exc:
+        raise LoadError(f"{path.name} is not UTF-8 text. Save it again as UTF-8.") from exc
+    except json.JSONDecodeError as exc:
+        raise LoadError(f"{path.name} is not valid JSON: {exc}") from exc
+    except csv.Error as exc:
+        raise LoadError(f"could not parse {path.name}: {exc}") from exc
+    except LoadError:
+        raise
+    except (RuntimeError, OSError) as exc:
+        raise LoadError(f"could not read {path.name}: {exc}") from exc
+    raise LoadError(f"cannot read '{suffix}' files. Use .csv, .jsonl, .json or .parquet.")
 
 
 def _load_csv(path: Path) -> Tuple[str, List[Dict[str, Any]], List[str]]:
+    csv.field_size_limit(2**31 - 1)  # the default refuses a cell over 131,072 characters
     with path.open("r", encoding="utf-8-sig", newline="") as fh:
-        reader = csv.DictReader(fh)
-        columns = list(reader.fieldnames or [])
-        rows = [dict(r) for r in reader]
+        reader = csv.DictReader(fh, strict=True)  # strict: a quote that is never closed is an error
+        try:
+            columns = list(reader.fieldnames or [])
+            rows = [dict(r) for r in reader]
+        except csv.Error as exc:
+            raise LoadError(f"{path.name} has a quote mark that is wrong or never closed, near line {reader.line_num} "
+                            f"or before it ({exc}). Text with quotes in it needs them doubled.") from exc
+    twice = [c for c in columns if columns.count(c) > 1 and c]
+    if twice:
+        raise LoadError(f"{path.name} has two columns called '{twice[0]}'. One would hide the other, so rename it.")
+    if len(columns) > 1 and not columns[-1].strip() and any((r.get(columns[-1]) or "").strip() for r in rows):
+        raise LoadError(f"the last column of {path.name} has text in it but no name. Give it one, or put text with a "
+                        'comma in "quotes".')
+    extra = [r.pop(None) for r in rows if None in r]
+    torn = sum(any(cell.strip() for cell in cells) for cells in extra)  # a comma at the end of a line is harmless
+    if torn:
+        raise LoadError(f"{torn} of {len(rows)} rows in {path.name} have more cells than the header. Text with a comma "
+                        'in it needs "quotes" around it, or the answer lands in the wrong column.')
     return "csv", rows, columns
 
 
@@ -223,11 +258,14 @@ def _load_jsonl(path: Path) -> Tuple[str, List[Dict[str, Any]], List[str]]:
     columns: List[str] = []
     seen = set()
     with path.open("r", encoding="utf-8-sig") as fh:
-        for line in fh:
+        for number, line in enumerate(fh, 1):
             line = line.strip()
             if not line:
                 continue
-            obj = json.loads(line)
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise LoadError(f"{path.name}, line {number} is not valid JSON: {exc.msg}") from exc
             if not isinstance(obj, dict):
                 obj = {"value": obj}
             rows.append(obj)
@@ -250,7 +288,7 @@ def _load_json(path: Path) -> Tuple[str, List[Dict[str, Any]], List[str]]:
         else:
             data = [data]
     if not isinstance(data, list):
-        raise ValueError("JSON root must be a list of objects (or wrap one).")
+        raise LoadError("JSON root must be a list of objects (or wrap one).")
     rows: List[Dict[str, Any]] = []
     columns: List[str] = []
     seen = set()
@@ -280,24 +318,27 @@ def _cell_text(value: Any) -> str:
 
 
 def _normalize_anchor(text: str) -> str:
-    """Collapse case and internal whitespace so near duplicate anchors that
-    differ only in casing or spacing fold together. Used to estimate the extra
-    collapse beyond exact duplicates."""
-    return " ".join(text.split()).casefold()
+    """Fold case, spaces and closing punctuation, so 'Hi there' and 'hi  there?!' count as one.
+    Only the end is trimmed: '1+1' and '1-1' are different questions."""
+    return " ".join(text.split()).casefold().rstrip(" .!?\u2026") or text
 
 
 def _looks_mojibake(text: str) -> bool:
-    """Heuristic for a string that was decoded with the wrong codec or carries
-    stray control bytes. Conservative: only flags obvious markers."""
-    if _REPLACEMENT_CHAR in text:
+    """True for UTF-8 text that was read as Windows-1252 (don\u00e2\u20ac\u2122t), lost
+    characters, or control bytes. A run of special characters that turns into valid UTF-8 when written
+    back as Windows-1252 was garbled; real accented text does not do that."""
+    if "\ufffd" in text or any(ord(c) < 32 and c not in "\t\n\r" for c in text):
         return True
-    for marker in _MOJIBAKE_MARKERS:
-        if marker in text:
-            return True
-    for ch in text:
-        # C0 control characters other than tab, newline, carriage return.
-        if ord(ch) < 32 and ch not in "\t\n\r":
-            return True
+    for run in re.findall(r"[^\x00-\x7f]{2,}", text):
+        try:
+            raw = b"".join(c.encode("latin-1" if 0x80 <= ord(c) <= 0x9F else "cp1252") for c in run)
+            text_was = raw.decode("utf-8")
+            # Two ordinary characters can also fit by chance (a German sharp s before a closing quote), and then
+            # they turn into a rare script. Real garbling turns back into accents, punctuation, Greek, Cyrillic...
+            if not any("\u0180" <= c <= "\u036f" or "\u0500" <= c <= "\u07ff" for c in text_was):
+                return True
+        except UnicodeError:
+            continue
     return False
 
 
@@ -311,14 +352,16 @@ def lint_dataset(
     prompt: Optional[str] = None,
     completion: Optional[str] = None,
     context: Optional[Sequence[str]] = None,
+    test: "Optional[str | Path]" = None,
 ) -> LintReport:
-    """Lint a dataset for an Adaption ``datasets.run``.
+    """Lint a dataset for an Adaption ``datasets.adapt``.
 
     Args:
         path: CSV, JSONL, or JSON file.
         prompt: name of the prompt/instruction column (anchor candidate).
         completion: name of the completion column (anchor candidate).
         context: context column name(s); metadata, never an anchor.
+        test: your test file, with the same prompt column, to look for copies.
 
     At least one of ``prompt`` or ``completion`` must be supplied and must exist
     in the data, because a run needs an anchor. The anchor's uniqueness drives
@@ -351,6 +394,14 @@ def lint_dataset(
         return report
     report.add(PASS, "loaded " + str(report.row_count) + " row(s)")
 
+    missing = [c for c in [prompt, completion, *(context or [])] if c and c not in columns]
+    if missing:
+        report.add(
+            FAIL,
+            "column(s) not in this file: " + ", ".join(repr(c) for c in missing)
+            + ". It has: " + ", ".join(columns),
+        )
+
     # --- anchor resolution --------------------------------------------------
     if not prompt and not completion:
         report.add(
@@ -366,14 +417,12 @@ def lint_dataset(
         if prompt in columns:
             anchor_kind, anchor_col = "prompt", prompt
         else:
-            report.add(FAIL, "prompt column '" + prompt + "' not found in file")
+            pass  # reported above
     if not anchor_col and completion:
         if completion in columns:
             anchor_kind, anchor_col = "completion", completion
         else:
-            report.add(
-                FAIL, "completion column '" + completion + "' not found in file"
-            )
+            pass  # reported above
 
     if not anchor_col:
         # Both requested anchors missing.
@@ -388,9 +437,10 @@ def lint_dataset(
     report.anchor_column = anchor_col
     if anchor_kind == "completion":
         report.add(
-            PASS,
-            "completion only anchor: platform will synthesize prompts from "
-            "these high quality answers",
+            FAIL,
+            "no prompt column. Adaption's API refuses an answer column alone. "
+            "Map a prompt column, or start this one in the web app, which can "
+            "write prompts for bare answers.",
         )
 
     # --- uniqueness on the anchor (headline check) -------------------------
@@ -424,13 +474,23 @@ def lint_dataset(
 
     rate = report.unique_anchor_rate
     collapsed = report.duplicate_rows
-    if unique_vals <= 1 and report.row_count > 1:
+    with_context = len({tuple(_cell_text(r.get(c)) for c in [anchor_col, *context]) for r in rows}) if context else 0
+    if context and report.row_count >= 10 and with_context <= 0.1 * report.row_count:
+        report.add(FAIL, f"only {with_context} different rows in {report.row_count}, counting prompt and context together.")
+    elif with_context > unique_vals and rate < 0.95:
+        report.add(
+            WARN,
+            f"{report.row_count - unique_vals} prompt(s) repeat with different context. We are not sure Adaption "
+            "keeps them: its docs say both 'exact duplicate rows' and 'duplicate prompts' are removed. "
+            "Run a small pilot and count the rows that come back.",
+        )
+    elif unique_vals <= 1 and report.row_count > 1:
         report.add(
             FAIL,
-            "anchor is constant across all rows. Deduplication (always applied, "
-            "keyed on the prompt) will collapse this to a single row. If the real "
+            "anchor is constant across all rows. Deduplication "
+            " will collapse this to a single row. If the real "
             "variety lives in context columns, this is the classic templated prompt "
-            "trap - move variety into the prompt or use a completion anchor.",
+            "trap - move variety into the prompt.",
         )
     elif unique_norm <= 1 and report.row_count > 1:
         # Distinct raw values but they fold to one after case/whitespace
@@ -438,7 +498,7 @@ def lint_dataset(
         # the variety is cosmetic and the run will barely learn anything.
         report.add(
             FAIL,
-            "anchor values differ only by case or whitespace; after normalizing "
+            "anchor values differ only by case, spaces or closing punctuation; after normalizing "
             "they collapse to a single distinct "
             + anchor_kind
             + ". Fix: introduce real semantic variety, not just formatting.",
@@ -460,11 +520,11 @@ def lint_dataset(
             + str(unique_norm)
             + " row(s). Fix: add real variety to the "
             + anchor_kind
-            + " column, or use a completion anchor if the answers differ.",
+            + " column.",
         )
     elif rate < 0.5:
         report.add(
-            WARN,
+            FAIL if rate <= 0.1 and report.row_count >= 10 else WARN,
             "only "
             + _pct(rate)
             + " of anchors are unique ("
@@ -531,7 +591,6 @@ def lint_dataset(
     if context:
         for c in context:
             if c not in columns:
-                report.add(WARN, "context column '" + c + "' not found in file")
                 continue
             fs = next((f for f in report.field_stats if f.name == c), None)
             if fs and fs.fill_rate < 0.5:
@@ -612,4 +671,118 @@ def lint_dataset(
             "export the source again as clean UTF-8 and lint it again.",
         )
 
+    if completion_col:
+        _check_answers(report, rows, anchor_col, completion_col)
+    if test is not None:
+        _check_test_file(report, [v for v in anchor_values if v], anchor_col, Path(test))
+
     return report
+
+
+# Answers that stand for "nothing here". Real labels such as yes, no, 0 and none are left alone.
+_FILLER = {"n/a", "todo", "tbd", "--", "...", "placeholder", "lorem ipsum", "i don't know", "i dont know"}
+# These can also be the right answer: Na is sodium, null is a value in code.
+_MAYBE_FILLER = {"na", "nan", "null", "none", "-", "?"}
+_FILL_IN = re.compile(r"[\[<{(]+\s*(insert|your|add|enter|fill)\b[^\]>})]*[\]>})]+")
+
+
+def is_filler(answer: str) -> bool:
+    answer = " ".join(answer.lower().split())
+    return answer in _FILLER or answer.rstrip(".!") in _FILLER or bool(_FILL_IN.fullmatch(answer))
+
+
+def _check_answers(report: LintReport, rows: Sequence[Dict[str, Any]], prompt: str, completion: str) -> None:
+    answers = [" ".join(_cell_text(r.get(completion)).lower().split()) for r in rows]
+    if prompt == completion:
+        report.add(FAIL, f"'{prompt}' is mapped as the prompt and as the answer.")
+        return
+    filler = sum(map(is_filler, answers))
+    maybe = sum(a in _MAYBE_FILLER for a in answers)
+    if len(rows) >= 20 and maybe >= 0.3 * len(rows):
+        report.add(WARN, f"{maybe} of {len(rows)} answers are 'na', 'none', 'null' or a dash. Is that a real answer here?")
+    if filler:
+        report.add(
+            FAIL if filler >= 0.05 * len(rows) else WARN,
+            f"{filler} of {len(rows)} answers are filler such as 'N/A' or 'TODO'. "
+            "The model will learn to say that. Drop these rows.",
+        )
+    common, times = Counter(answers).most_common(1)[0]
+    if len(rows) >= 10 and times >= (0.3 if len(common.split()) >= 5 else 0.95) * len(rows):
+        report.add(WARN, f"{times} of {len(rows)} rows have the same answer: '{common[:80]}'")
+    seen: Dict[str, set] = {}
+    for r, answer in zip(rows, answers, strict=True):
+        seen.setdefault(_normalize_anchor(_cell_text(r.get(prompt))), set()).add(answer)
+    clash = sum(len(a) > 1 for q, a in seen.items() if q)
+    if clash:
+        report.add(WARN, f"{clash} prompt(s) appear with different answers. Keep the right one yourself.")
+
+
+# One word, or one sign that changes the meaning of maths or code. Scripts written without spaces go letter by letter.
+_WORDS = re.compile(r"[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]"
+                    r"|[^\W\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]+|[-+*/<>=^%&|~\u00d7\u00f7]")
+
+
+def split_words(text: str) -> List[str]:
+    return _WORDS.findall(text.lower())
+
+
+def shared_limit(texts: int) -> int:
+    """How many rows must hold a phrase before it counts as a shared instruction. Fewer in a small file."""
+    return min(6, max(2, texts // 4))
+
+
+def _pieces(text: str) -> set:
+    """Overlapping three word pieces, or the whole text if it is shorter."""
+    words = split_words(text)
+    return {" ".join(words[i:i + 3]) for i in range(max(1, len(words) - 2))} if words else set()
+
+
+def _check_test_file(report: LintReport, prompts: Sequence[str], column: str, path: Path) -> None:
+    """Fail when test prompts are copies, or near copies, of training prompts."""
+    try:
+        _, rows, columns = _load_rows(path)
+    except (OSError, ValueError, csv.Error) as exc:
+        report.add(FAIL, f"could not read the test file, so it was not checked: {exc}")
+        return
+    if column not in columns:
+        report.add(FAIL, f"the test file has no '{column}' column, so it was not checked")
+        return
+    tests = [t for t in (_cell_text(r.get(column)) for r in rows) if t]
+    if not tests:
+        report.add(FAIL, f"the test file has no text in '{column}', so it was not checked")
+        return
+    parts = [_pieces(t) for t in tests]
+    where: Dict[str, List[int]] = {}
+    for i, mine in enumerate(parts):
+        for piece in mine:
+            where.setdefault(piece, []).append(i)
+    texts = set(prompts)
+    seen = Counter(piece for text in texts for piece in _pieces(text) if piece in where)
+    # A piece found in many prompts of BOTH files belongs to a shared instruction and says nothing about copying.
+    # Many times in training but once in the test is the opposite: a test question that leaked many times.
+    in_test, in_training = shared_limit(len(tests)), shared_limit(len(texts))
+    shared_words = {p for p, found in where.items() if len(found) >= in_test and seen[p] >= in_training}
+    own = [mine - shared_words for mine in parts]
+    whole: Dict[str, List[int]] = {}
+    for i, text in enumerate(tests):
+        whole.setdefault(_normalize_anchor(text), []).append(i)
+    copies = set()
+    for text in texts:
+        copies.update(whole.get(_normalize_anchor(text), ()))
+        full = _pieces(text)
+        theirs = full - shared_words
+        for i in {i for piece in theirs for i in where.get(piece, ())} - copies:
+            both, small, large = len(theirs & own[i]), *sorted((len(theirs), len(own[i])))
+            inside = min(len(full), len(parts[i])) >= 3 and (parts[i] <= full or full <= parts[i])
+            # A copy shares 70% of the pieces of the longer text, or holds the shorter one, or nearly all of it.
+            if both and (both >= 0.7 * large or (both >= 5 and both >= 0.9 * small) or inside):
+                copies.add(i)
+    copied, example = len(copies), tests[min(copies)] if copies else ""
+    if copied:
+        report.add(
+            FAIL,
+            f"{copied} of {len(tests)} test prompts are copies or near copies of training prompts, so the test "
+            f"score will be too good. Remove them from training. First one: '{example[:80]}'",
+        )
+    else:
+        report.add(PASS, f"no copies among {len(tests)} test prompts (the same meaning in new words is not caught)")

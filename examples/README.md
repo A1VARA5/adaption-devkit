@@ -33,7 +33,7 @@ and trust it:
 4. **fix** the warning, then re-lint to confirm it is gone.
 5. Upload the file to get a `DATASET_ID`.
 6. **estimate** to quote credits and minutes, starting nothing.
-7. **run** a small pilot with `--max-rows` and `--wait`.
+7. **run** a small pilot with `--max-rows`, then `wait`.
 8. Poll for **improvement_percent** (evaluation runs separately from the run).
 9. **card** and **cover** to build the release assets.
 10. **publish** to Hugging Face and Kaggle by hand, because the platform publish
