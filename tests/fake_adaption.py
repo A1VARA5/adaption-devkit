@@ -9,6 +9,7 @@ import io
 import json
 import socket
 import struct
+import sys
 import tarfile
 import threading
 import uuid
@@ -75,7 +76,7 @@ class FakeAdaption:
 
             def drop(self) -> None:
                 # Work was accepted, then the line went dead: what a timeout looks like.
-                self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh", 1, 0))
+                self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if sys.platform == "win32" else "ii", 1, 0))
                 self.close_connection = True
                 self.connection.close()
 
