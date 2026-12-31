@@ -1,0 +1,2 @@
+{"prompt": "Write add(a, b).", "solution": "def add(a, b):\n    return a + b", "tests": "assert add(2, 3) == 5\nassert add(-1, 1) == 0"}
+{"prompt": "Write reverse(s).", "solution": "def reverse(s):\n    return s", "tests": "assert reverse('ab') == 'ba'"}

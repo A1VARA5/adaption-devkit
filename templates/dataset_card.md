@@ -64,8 +64,7 @@ run = client.datasets.adapt(
 
 Notes:
 
-- Deduplication keys on the `prompt`, so templated prompts can collapse into near duplicates. Favor
-  unique prompts, the completion only shape, or `prompt_rephrase`.
+- Adaption removes duplicates, so make every prompt different.
 - `reasoning_traces` is a recipe, not a brand control. Enable it for math, code, finance, and other
   stepwise-reasoning domains.
 - For fact sensitive domains, add `brand_controls={"hallucination_mitigation": True}`.

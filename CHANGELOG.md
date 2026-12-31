@@ -10,6 +10,14 @@ endorsed by Adaption Labs.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-31
+
+The short version: it shows you the price and asks before it spends, it doesn't start the same paid job twice, it remembers your jobs, and `compare` shows what the rewrite did to your answers. I tested the paid commands against a pretend server, not with a real paid run yet.
+
+### Removed
+
+- The three walkthroughs, the notebooks, the diagrams, the FAQ and the repo map. They were long, and parts of them were wrong: they told you to send answers without prompts, and Adaption's API refuses that. `examples/` has small files you can run now, and the guides are shorter.
+
 ### Added
 
 - `lint` warns when a mark or a word gives a label away, and when a group such as a language or a source has almost only one answer.
@@ -127,6 +135,5 @@ endorsed by Adaption Labs.
 - Templates for dataset schemas, dataset and model cards, a cover, and Kaggle
   metadata.
 
-[Unreleased]: https://github.com/A1VARA5/adaption-devkit/compare/v0.2.0...HEAD
-[0.2.0]: https://github.com/A1VARA5/adaption-devkit/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/A1VARA5/adaption-devkit/releases/tag/v0.1.0
+[Unreleased]: https://github.com/A1VARA5/adaption-devkit/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/A1VARA5/adaption-devkit/releases/tag/v0.3.0

@@ -139,16 +139,3 @@ def test_private_files_do_not_go_to_a_public_kaggle_dataset(tmp_path, monkeypatc
         with pytest.raises(RuntimeError, match="public"):
             publish.publish_to_kaggle(tmp_path, "me/ds", public=public)
     assert len(uploads) == sent
-
-
-def test_the_commands_in_the_walkthroughs_exist():
-    import re
-    from pathlib import Path
-
-    from adaption_kit.cli import build_parser
-    for page in (Path(__file__).parent.parent / "examples").glob("*.md"):
-        for block in re.findall(r"```bash\n(.*?)```", page.read_text("utf-8"), re.S):
-            for line in block.replace("\\\n", " ").splitlines():
-                if line.startswith("adaption-kit "):
-                    import shlex
-                    build_parser().parse_args(shlex.split(line)[1:])
