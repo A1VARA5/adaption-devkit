@@ -10,6 +10,13 @@ endorsed by Adaption Labs.
 
 ## [Unreleased]
 
+I did the first real paid run with this tool: 20 rows, 1 credit. The run worked, and `compare` said PASS to rows that were bad. These are the things it missed.
+
+### Added
+
+- `compare` fails when the AI's own notes about its drafts are in an answer.
+- `compare` warns when an answer became several versions to choose from, grew to more than ten times the length, lost a name such as LedgerLoop, has a blank like `[Name]` to fill in, or claims something like "trusted by 10,000+" that is nowhere else in the row.
+
 ## [0.3.0] - 2026-12-31
 
 The short version: it shows you the price and asks before it spends, it doesn't start the same paid job twice, it remembers your jobs, and `compare` shows what the rewrite did to your answers. I tested the paid commands against a pretend server, not with a real paid run yet.

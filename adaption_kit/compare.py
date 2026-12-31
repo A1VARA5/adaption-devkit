@@ -34,6 +34,15 @@ _COUNTS = re.compile(r"\s?[^\W\d_]|\s?[%\u00b0]")  # "2 tablets", "5 mg", "7%". 
 _LINK = re.compile(r"(?:https?://|www\.)[^\s)\]>\"'|]+|[\w.+-]+@[\w-]+\.[\w.-]*\w", re.I)
 _REFUSAL = re.compile(r"(i'?m sorry,? but|sorry,? (but )?i (can't|cannot)|i (can't|cannot|can not|won't) (help|assist|provide|comply)|"
                       r"i'?m (unable|not able) to (help|assist|provide|comply)|as an ai\b)", re.I)
+# What the AI wrote to itself while it compared drafts: "**Response 0** ...", "Response 1 is stronger", "Step 2 - Fuse"
+_NOTES = re.compile(r"\*\*Responses? \d+\b|\bResponses? \d{1,2}(?:(?:,| and|,? &) \d{1,2})* (?:is|are|offers?|provides?|lacks?|has|have|excels?)\b|"
+                    r"^#+ *Step \d+\W+(?:Compare|Fuse)\W*$", re.M)
+_OPTIONS = re.compile(r"\bhere (?:are|is)\b[^.\n]{0,40}\b(?:options|versions|variations|alternatives)\b", re.I)
+_OPTION = re.compile(r"^\W*(?:option|version|variation) (?:\d|[A-C])\b", re.I | re.M)
+_NAME = re.compile(r"\b[A-Z][a-z]+(?:[A-Z][a-z]+)+\b")  # LedgerLoop
+_BLANK = re.compile(r"\[(?:[^\]\n]{0,30} )?(?:name|company|address|phone number|link|date|time)\](?!\()", re.I)
+_PROOF = re.compile(r"\b(?:trusted|used|loved) by (?:over |more than )?\d[\d,.]*[kKmM]?\+?|\bjoin (?:over |more than )?\d[\d,.]*[kKmM]?\+?|"
+                    r"\b[1-5]\.\d ?/ ?5\b|\b\d[\d,.]*[kKmM]?\+? (?:happy |five.star )?(?:reviews|customers)\b", re.I)
 _NOT = {"not", "no", "non", "never", "isn't", "isn\u2019t", "isn", "isnt"}
 
 
@@ -72,6 +81,12 @@ def _lost_numbers(old: str, new: str) -> str:
 
     lost = [shown for value, shown in _numbers(old).items() if value not in kept and not rounded(value)]
     return "lost " + ", ".join(lost[:5]) if lost else ""
+
+
+def _new_proof(old: str, new: str) -> str:
+    """A "trusted by 10,000+" or a "4.9/5" with a number that is nowhere in the old row."""
+    had = set(re.findall(r"\d+", old.replace(",", "")))
+    return next((f"new claim: {m[0]}" for m in _PROOF.finditer(new) if not set(re.findall(r"\d+", m[0].replace(",", ""))) <= had), "")
 
 
 def _words(text: str) -> List[str]:
@@ -285,6 +300,21 @@ def compare(path: "str | Path", completion: Optional[str] = None, prompt: Option
     check(WARN, "answers turned into a refusal",
           lambda a, b, r: _REFUSAL.search(b[:200].replace("\u2019", "'")) and not _REFUSAL.search(
               a[:200].replace("\u2019", "'")) and "now refuses", both)
+
+    check(FAIL, "answers have the AI's own notes about its drafts in them",
+          lambda a, b, r: (m := _NOTES.search(b)) and not _NOTES.search(a) and f"notes: {m[0].strip()[:40]}", both)
+    check(WARN, "answers became several versions to choose from",
+          lambda a, b, r: (_OPTIONS.search(b[:400]) or len(_OPTION.findall(b)) > 1) and not _OPTION.search(a)
+          and not re.search(r"option|version|variation|alternative|ideas", row_text(a, r), re.I), both)
+    check(WARN, "answers grew to more than ten times the length",
+          lambda a, b, r: len(a) >= 100 and len(b) > 10 * len(a) and f"{len(b) / len(a):.0f} times as long", both)
+    check(WARN, "answers lost a name",
+          lambda a, b, r: (gone := [n for n in _NAME.findall(a) if n.lower() not in b.lower()]) and f"lost the name {gone[0]}",
+          [p for p in both if JOIN not in columns])
+    check(WARN, "answers have a blank to fill in",
+          lambda a, b, r: (m := _BLANK.search(b)) and not _BLANK.search(row_text(a, r)) and f"blank: {m[0]}", both)
+    check(WARN, "answers have a claim that is nowhere else in the row, so check that it is true",
+          lambda a, b, r: _new_proof(row_text(a, r), b), both)
 
     if test:
         texts = [_cell_text(r.get(NEW_PROMPT)).removesuffix("None") or _cell_text(r.get(asked or "")) for r in rows]

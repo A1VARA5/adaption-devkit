@@ -87,6 +87,20 @@ The SDK's wait also ends when the job failed. About 14 of 29 public projects tha
 
 I tested an untrained model at home and it looked terrible. Then I saw that 194 of its 1,869 answers were errors from my own local server, and I had counted them as wrong answers. Without them it was much better than I wrote down. Count the errors on their own line.
 
+## My first paid run
+
+I sent the 20 rows of `examples/sample.csv` with no extra settings. The price was 1 credit. The estimate said 11 minutes and it took about an hour and a half.
+
+Adaption's score went from 7.0 to 7.5. Then I read the rows:
+
+- One answer started with the AI's own notes, a "Step 1" that compared "Response 0" to "Response 3". The real answer came after that.
+- 12 of 20 became a list of options to choose from. I asked for one post and got four.
+- The new answers were about 18 times as long.
+- All 10 product names I looked for were gone, and 14 rows had blanks like `[Name]` to fill in.
+- Some had claims nobody gave it, like "Trusted by 10,000+ Creatives".
+
+I gave it no rules about length or style, so part of this is on me. And `compare` said PASS to all of it. It catches these now, but only names written like LedgerLoop, and only the usual kinds of claims. It's one run with 20 short marketing texts, so don't expect the same numbers on yours.
+
 ## What this tool got wrong
 
 `verify` said 100% correct on a file full of wrong maths, because it compared the answers with themselves. `lint` said PASS for a file where every answer was "N/A". The README told people to upload answers without prompts, and Adaption's API refuses that.
@@ -97,6 +111,6 @@ Then I fixed that and made it too strict, so it called good code wrong and threw
 
 - If Adaption removes rows by the whole row or only by the prompt. The docs say both. Run 200 rows and count.
 - How often a rewrite breaks something in general. 17 files is a start, not a statistic.
-- What a paid run looks like from start to finish with this tool. I tested it with the real SDK against a pretend server, and I haven't done a paid run with it yet.
+- What a paid training run looks like from start to finish with this tool. I've done one paid rewrite and no training.
 
 If you have a finished file, run `compare` on it and tell me what it found, or what it got wrong. [Open an issue](https://github.com/A1VARA5/adaption-devkit/issues), and leave your data out if it's private.

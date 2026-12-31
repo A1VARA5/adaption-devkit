@@ -91,7 +91,7 @@ In a script, use `--max-credits 50` instead of answering the question. It stops 
 
 - It doesn't know if your data is good. It finds the mistakes I taught it.
 - It finds copies with the same words, but not the same question asked in new words. And `compare` can't see a wrong fact that's written well.
-- I tested the paid commands with the real SDK against a pretend server, not with a paid run yet. [MAINTENANCE.md](./MAINTENANCE.md) says what was checked and how.
+- I did one small paid run with it: `upload`, `run`, `wait`, `fetch` and `compare` on 20 rows. `train` I only tested with the real SDK against a pretend server. [MAINTENANCE.md](./MAINTENANCE.md) says what was checked and how.
 
 ## More
 
