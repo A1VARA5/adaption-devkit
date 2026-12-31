@@ -111,3 +111,45 @@ def test_the_new_prompts_are_checked_against_the_test(tmp_path):
 def test_not_a_download(tmp_path, capsys):
     assert main(["compare", str(write_jsonl(tmp_path / "a.jsonl", [{"prompt": "a", "completion": "b"}]))]) == 2
     assert "enhanced_completion" in capsys.readouterr().err
+
+
+POST = "Your invoices, done before lunch. LedgerLoop sorts every payment overnight, so you open the app to a clean page."
+NOTES = "### Step 1 — Compare\n\n- **Response 0** is one short line.\n- **Responses 1 and 2** are full pages.\n\n### Step 2 — Fuse\n\n"
+
+
+# The first real paid run gave rows like these, and compare said PASS to all of them.
+@pytest.mark.parametrize("old,new,status,words", [
+    (POST, NOTES + POST, FAIL, "notes"),
+    (POST, "**Response 1** is stronger than **Response 2**, so I start there.\n\n" + POST, FAIL, "notes"),
+    ("Do it in two steps.", "### Step 1: Compare the prices\nLook at both.\n\n### Step 2: Pay", PASS, ""),
+    ("The server sent an error.", "Response 404 means the page is gone. Response 500 means the server broke.", PASS, ""),
+    (POST, "Here are three options, depending on your tone.\n\n### Option 1: Warm\nLedgerLoop", WARN, "several versions"),
+    (POST, "### Option 1: Warm\nLedgerLoop a\n\n### Option 2: Short\nLedgerLoop b", WARN, "several versions"),
+    ("Pay by card or cash.", "You have two options for paying: card or cash.", PASS, ""),
+    ("Option 1: walk. Option 2: bus.", "Option 1: walk there.\nOption 2: take the bus.", PASS, ""),
+    (POST, POST.replace("LedgerLoop", "Our app"), WARN, "lost the name LedgerLoop"),
+    (POST, POST.replace("LedgerLoop", "Ledgerloop"), PASS, ""),
+    ("Your refill is ready.", "Hi [Patient Name], your refill is ready.", WARN, "[Patient Name]"),
+    ("Hi [Name], it is ready.", "Hello [Name], it is ready now.", PASS, ""),
+    ("Read the guide.", "Read [the guide](guide.md) and use items[0].", PASS, ""),
+    ("Invoices made easy.", "Invoices made easy. Trusted by 10,000+ creatives.", WARN, "Trusted by 10,000+"),
+    ("Invoices made easy.", "Invoices made easy. Rated 4.9/5.", WARN, "4.9/5"),
+    ("Trusted by 10,000 people.", "Trusted by 10,000+ people.", PASS, ""),
+    ("The town is small.", "The town is small. About 10,000 people live there.", PASS, ""),
+])
+def test_what_the_first_paid_run_did(tmp_path, old, new, status, words):
+    got = run(tmp_path, [(old, new), ("fine", "just fine")])
+    assert got[0] == status and words in got[1], got
+
+
+def test_options_are_fine_when_the_prompt_asks_for_them(tmp_path):
+    new = "Here are three options.\n\nOption 1: a\n\nOption 2: b"
+    assert run(tmp_path, [(POST.replace("LedgerLoop", "It"), new)] * 2, original_prompt="Give me three options")[0] == PASS
+
+
+def test_answers_that_grew_a_lot(tmp_path):
+    old, new = "One plain sentence about bread that proofs all night in the shop. " * 2, "More words about bread. "
+    status, text = run(tmp_path, [(old, new * 70)] * 3)
+    assert status == WARN and "times as long" in text and "3 of 3 rows are worth reading" in text
+    assert run(tmp_path, [(old, new * 15)] * 3)[0] == PASS
+    assert run(tmp_path, [("42", "First add 40 and 2. " * 20 + "42")] * 3)[0] == PASS  # reasoning before a short answer
