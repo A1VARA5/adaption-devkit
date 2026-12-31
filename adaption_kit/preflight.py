@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .client import KitError
+from .shortcuts import find_shortcuts
 
 # Severity levels, ordered worst-last so we can take a max.
 PASS = "PASS"
@@ -673,6 +674,9 @@ def lint_dataset(
 
     if completion_col:
         _check_answers(report, rows, anchor_col, completion_col)
+        if anchor_col != completion_col:
+            for message in find_shortcuts(rows, anchor_col, completion_col):
+                report.add(WARN, message)
     if test is not None:
         _check_test_file(report, [v for v in anchor_values if v], anchor_col, Path(test))
 
@@ -785,4 +789,4 @@ def _check_test_file(report: LintReport, prompts: Sequence[str], column: str, pa
             f"score will be too good. Remove them from training. First one: '{example[:80]}'",
         )
     else:
-        report.add(PASS, f"no copies among {len(tests)} test prompts (the same meaning in new words is not caught)")
+        report.add(PASS, f"no copies among {len(tests)} test prompts (new wording, or a short text with a word or number changed, can slip through)")

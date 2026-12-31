@@ -18,7 +18,9 @@ Checked 30 December 2026 against SDK 0.21.0 and Adaption's docs. Found something
 
 **The model says "N/A".** So did your training data. `lint` counts filler answers.
 
-**The test score looks too good.** Check for test questions in the training file: `adaption-kit lint train.csv --test test.csv`. If your rows come in groups, such as rewrites of one message, keep a whole group on one side.
+**The test score looks too good.** Check for test questions in the training file: `adaption-kit lint train.csv --test test.csv`. If your rows come in groups, such as rewrites of one message, keep a whole group on one side. `lint` also warns when a mark or a word gives the label away.
+
+**The score is fine but one language is bad.** Look at that language alone. If all its training rows have the same answer, the model learned the language. `lint` warns about it when there's a column for it.
 
 **The first column isn't found, or text shows `â€™`.** The first is a hidden mark that Excel adds. This tool reads past it. The second is text that was opened with the wrong encoding. Export it again as UTF-8, because fixing it later is guesswork.
 

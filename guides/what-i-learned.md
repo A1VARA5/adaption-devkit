@@ -2,7 +2,7 @@
 
 Adaption takes your data, rewrites it to be better, and then trains a model on it. I've been building on it since June, and this is what I'd want somebody to tell me on day one. The numbers come from my own runs and from public projects, and I say which is which.
 
-Checked on 30 December 2026. Adaption changes every week, so check the small stuff again.
+Checked on 31 December 2026. Adaption changes every week, so check the small stuff again.
 
 ## Read what comes back, because the rewrite changes facts too
 
@@ -28,7 +28,30 @@ I made a small word counting model to check my scam data, and it had about 90% o
 
 If your data comes from a few places, keep one whole place for the test. That number is the one people will feel.
 
-Copies are the other half of it. My check for exact copies found nothing, but when I looked for near copies, 40 of 1,000 test messages were in the training data with a word or a symbol changed. `adaption-kit lint train.csv --test test.csv` finds those.
+Copies are the other half of it. My check for exact copies found nothing, but when I looked for near copies, 40 of 1,000 test messages were in the training data with a word or a symbol changed. `adaption-kit lint train.csv --test test.csv` finds those, but not all of them. I planted 300 copies with the numbers changed and a word taken out, and it found 135. The short ones slip through.
+
+## Try a good prompt before you pay for training
+
+I trained a small model at home (Qwen3.5-2B, 8,000 messages, scam or safe) and tested it on 1,252 messages from sources I had kept out. The trained one got 88%. The same model untrained, with the best prompt I had, got 84%.
+
+First I thought the lead was 8 points, because I had compared it with a weaker prompt. And one of my kept out sources turned out to share messages with the training data, so the real lead may be smaller still. Training did halve the false alarms, 12% and not 23%, so for me it was worth it. But write three good prompts first, it's free.
+
+## If the score jumps, look for a leak
+
+Then I broke the data on purpose and trained the same model again, with 1,200 rows and three runs for each. The first score is the test you'd look at, the second is messages from other places.
+
+| What I did to the data | Test | Other places |
+|---|---|---|
+| nothing | 85% | 84% |
+| put near copies of test rows in the training | 98% | 85% |
+| put `--` at the end of every scam, in both files | 100% | 46% |
+| made 5% of the labels wrong | 84% | 84% |
+| made 20% of the labels wrong | 82% | 78% |
+| only gave it Turkish messages that were scams | 84% | 86% |
+
+The two best scores came from the two broken files. And look at the last row, because nothing looks wrong there. But it called only 51% of safe Turkish messages safe, and with clean data it was 90%. The total didn't move, so you only see it if you score each language on its own.
+
+`lint` warns about both now, the mark and the group with only one answer. It needs short labels as answers and at least 30 rows, and for the group it needs a column like `lang` or `source` in your file. It can't find the Turkish problem if nothing in the file says which rows are Turkish.
 
 ## Small data for the right gap beats more data
 
@@ -45,6 +68,8 @@ I had 8,880 rows generated for me, and 21% of the answers weren't valid JSON. I 
 ## Win rate isn't accuracy
 
 A 72% win rate means a judge liked the trained model's answers more than the untrained one's 72% of the time. It doesn't say they're right. One team had exact answers to check against, and the one of their five adapters with the highest win rate came last, or shared last place, on accuracy.
+
+And a judge can like the wrong things. I gave a local one (gpt-oss-20b) the same answer twice and didn't let it say "tie", and it picked the first one 40 times out of 40. When both answers were right and I asked which is more helpful, the one with headings and lists won 95% of the time. It picked a wrong answer only 1 to 6 times in 100, but my questions were easy. When I told it that facts come first and a tie is fine, the bonus for lists was gone. That's one model on my computer. I don't know if Adaption's judge does any of this.
 
 So keep 50 questions of your own that you never train on, and run both models on them.
 

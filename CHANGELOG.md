@@ -12,6 +12,8 @@ endorsed by Adaption Labs.
 
 ### Added
 
+- `lint` warns when a mark or a word gives a label away, and when a group such as a language or a source has almost only one answer.
+- `guides/what-i-learned.md` has the results of training a model on data I broke on purpose.
 - `compare` shows what a finished run did to your answers: lost labels, broken JSON, missing numbers, links that came from nowhere.
 - `guides/what-i-learned.md`, and `AGENTS.md` for people who let a coding agent use this.
 - `upload`, `train`, `jobs`, `wait` and `fetch`. Every job is written to `.adaption/jobs` before the request leaves, so it can be found again after a crash, a dropped line or a closed window.

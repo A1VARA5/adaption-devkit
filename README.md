@@ -33,7 +33,7 @@ It remembers your jobs. Each one is saved in `.adaption/jobs` before the request
 
 It tells you why something failed and returns an error code, so a script stops there.
 
-And it checks your file before you upload it. On my own data `lint` found 40 of 1,000 test messages that were almost the same as training messages, and my first check had missed them.
+And it checks your file before you upload it. On my own data `lint` found 40 of 1,000 test messages that were almost the same as training messages, and my first check had missed them. If your answers are labels, it also warns when something gives the label away, like a mark at the end of every scam, or a language that only ever has one answer. I [tried both on purpose](./guides/what-i-learned.md#if-the-score-jumps-look-for-a-leak): one model got 100% on the test and 46% on new messages.
 
 ## Install
 
