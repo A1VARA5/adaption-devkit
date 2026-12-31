@@ -47,6 +47,8 @@ pip install -e ".[sdk]"
 
 Put your key in the environment as `ADAPTION_API_KEY`, or in a `.env` file in the folder you work in. Then run `adaption-kit doctor`.
 
+No key yet? The [examples](./examples/README.md) are free and don't need one.
+
 ## From a file to a model
 
 ```bash
@@ -93,7 +95,7 @@ In a script, use `--max-credits 50` instead of answering the question. It stops 
 
 ## More
 
-[What I learned](./guides/what-i-learned.md), [quickstart](./guides/quickstart.md), [things that go wrong](./guides/gotchas.md), [which column is what](./guides/column-mapping.md), [settings](./guides/recipes-and-controls.md), [releasing a dataset](./guides/release-checklist.md), [changes](./CHANGELOG.md).
+[What I learned](./guides/what-i-learned.md), [quickstart](./guides/quickstart.md), [things that go wrong](./guides/gotchas.md), [which column is what](./guides/column-mapping.md), [settings](./guides/recipes-and-controls.md), [what the words mean](./GLOSSARY.md), [releasing a dataset](./guides/release-checklist.md), [changes](./CHANGELOG.md).
 
 If a coding agent does the typing for you, point it at [AGENTS.md](./AGENTS.md), so it asks you before it spends.
 

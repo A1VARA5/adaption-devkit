@@ -1,115 +1,60 @@
-# Recipes and brand controls
+# Which settings to turn on
 
-Once your column mapping is right, recipes and brand controls decide **how** the
-data is built and **what** quality bar it meets. This guide is a matrix of every
-knob with when to use it, plus a domain-to-config table you can copy.
+Start with as few as you can. Run 200 rows, read them, then change one setting and run it again. If you change four at once and it gets better, you won't know why.
 
-## Two groups of knobs
+What each setting does comes from Adaption's docs. I haven't tested them against each other, so take the tips as a place to start.
 
-- **Recipes** (`recipe_specification.recipes`) shape how the data is built.
-- **Brand controls** (`brand_controls`) encode the specification: quality, safety,
-  and voice.
+## How the rows get rewritten
 
-A common mistake: `reasoning_traces` is a **recipe**, not a brand control. Put it
-in `recipe_specification.recipes`.
+`prompt_rephrase` writes your questions in other words. It's useful when they all sound the same. Turn it off if the wording matters, because it will change it.
 
-## Recipes matrix
+`reasoning_traces` adds the steps to the answer. It fits maths, code, science and anything where somebody has to follow how you got there. For short facts and labels it only makes the answers longer.
 
-| Recipe            | What it does                              | Turn ON for                                              | Skip when                                            |
-|-------------------|-------------------------------------------|----------------------------------------------------------|------------------------------------------------------|
-| `deduplication`   | Drops duplicate rows                      | Nothing to do: it is always on and `false` is refused.   | Leave it out.                                        |
-| `prompt_rephrase` | Rephrases prompts for variety and clarity | Boosting diversity and robustness; thin prompt variety.  | Prompts are gold or curated and must stay verbatim.  |
-| `reasoning_traces`| Adds chain-of-thought to completions      | Math, code, science, legal, finance. Anything where stepwise reasoning lifts accuracy and must be auditable. | Short factual or extraction answers; when minimizing tokens and cost. |
+Removing duplicates is always on. If you try to turn it off, the API refuses.
 
-Omitted recipes use backend defaults. You can set several at once.
+## What the answers should be like
 
-```python
-recipe_specification={"recipes": {
-    "prompt_rephrase": True,
-    "reasoning_traces": True,
-}}
+`length` is `minimal`, `concise`, `detailed` or `extensive`. Pick what you want the model to sound like later, because it learns that too.
+
+`blueprint` is where you explain the tone, the language or a rule in your own words.
+
+`hallucination_mitigation` checks facts on the web. Try it when a wrong fact would hurt, like health, law or money.
+
+`safety_categories` marks rows that break a rule you picked. It only marks them, so you have to take them out yourself.
+
+## Where I'd start
+
+| Your data | Turn on |
+|---|---|
+| Maths or code | `reasoning_traces`, `length: detailed` |
+| Marketing and other writing | `prompt_rephrase`, and your tone in `blueprint` |
+| Health, law, money, science | `hallucination_mitigation`, `reasoning_traces` |
+| Labels, codes or JSON | nothing on the answers. Think about training on them as they are |
+| Not sure | nothing, then add one |
+
+That labels row is there for a reason. In one public file a "phishing" label became "legitimate" after the rewrite, and [it wasn't the only one](./what-i-learned.md).
+
+## How to set them
+
+The first two have flags:
+
+```bash
+adaption-kit run 1 --prompt question --completion answer --pilot --prompt-rephrase
 ```
 
-## Brand controls matrix
-
-| Control                    | Values                                           | Use for                                                                 |
-|----------------------------|--------------------------------------------------|-------------------------------------------------------------------------|
-| `hallucination_mitigation` | bool                                             | Web-search grounding. Finance, legal, healthcare, science, RAG, anything fact sensitive. |
-| `length`                   | `minimal` / `concise` / `detailed` / `extensive` | Match the target answer depth. Align with the eval's expected output length. |
-| `safety_categories`        | list of category names                           | Policy-aligned data. Rows that break a listed category are labelled, not removed. Filter them yourself. Treat the API schema as the source of truth for the exact names. |
-| `blueprint`                | freeform string                                  | Qualitative voice, persona, language, or policy applied as a system prompt on every completion. |
-
-All brand controls compose on a single run.
+The rest you set in Python. This only asks for the price and doesn't start anything:
 
 ```python
-brand_controls={
-    "hallucination_mitigation": True,
-    "length": "detailed",
-    "safety_categories": ["..."],   # use exact names from the API schema
-    "blueprint": "Warm, direct brand voice. Never over promise. UK English.",
-}
-```
+from adaption_kit.run import estimate
 
-## Domain to starting config
-
-Start here, then iterate on `improvement_percent` one knob at a time.
-
-| Domain                     | Recipes                                                  | Brand controls                                                            |
-|----------------------------|----------------------------------------------------------|---------------------------------------------------------------------------|
-| Math / code                | `reasoning_traces: True`                                 | `length: detailed`                                                        |
-| Finance                    | `reasoning_traces: True`                                 | `hallucination_mitigation: True`, `length: detailed`, `safety_categories` per policy |
-| Marketing                  | `prompt_rephrase: True`                                  | `blueprint` for voice/tone/language, `length` to taste                    |
-| Healthcare / legal         | `reasoning_traces: True`                                 | `hallucination_mitigation: True`, `length: detailed`, `safety_categories` per policy |
-| General / unsure           |                        `prompt_rephrase: True`           | Add `reasoning_traces` and `hallucination_mitigation`, keep what lifts the score |
-
-Notes on the picks:
-
-- **Math and code.** The win is correct stepwise reasoning, and an objective eval
-  makes the percentage defensible. Reasoning traces are the lever.
-- **Finance, healthcare, legal.** These are fact sensitive and policy-bound.
-  Grounding via `hallucination_mitigation` is the main lever; add reasoning traces
-  for auditability and `safety_categories` for policy alignment.
-- **Marketing.** Voice and diversity matter more than stepwise logic. Encode the
-  voice in `blueprint` and widen variety with `prompt_rephrase`. Reasoning traces
-  usually add tokens without lifting the score here.
-- **General.** Start minimal, then A/B add `reasoning_traces` and
-  `hallucination_mitigation`, keeping only what raises `improvement_percent`.
-
-## The iterate-cheaply loop
-
-1. `estimate=True` to quote credits and time.
-2. Pilot with `job_specification={"max_rows": 200}` to `500`.
-3. Read `get_evaluation(...).quality.improvement_percent`.
-4. Change **one** knob, rerun the pilot, compare. Keep what helps.
-5. Lock the winning config, then run the full corpus.
-
-If you change several knobs at once you cannot tell which one moved the score.
-
-## Worked example: marketing run
-
-```python
-run = client.datasets.adapt(
-    dataset_id,
-    column_mapping={"prompt": "question", "completion": "answer"},
-    recipe_specification={"recipes": {
-            "prompt_rephrase": True,
-    }},
-    brand_controls={
-        "blueprint": "Warm, direct brand voice. Concrete benefits. UK English. Never over promise.",
-        "length": "concise",
-    },
-    job_specification={"max_rows": 300},
-    estimate=True,   # quote first, always
+price = estimate(
+    "your-dataset-id",
+    prompt="question",
+    completion="answer",
+    prompt_rephrase=True,
+    brand_controls={"length": "concise", "blueprint": "Warm and direct. UK English. Never promise too much."},
 )
+print(price.estimated_credits_consumed)
 ```
 
-## Debugging "quality did not improve"
-
-- `improvement_percent` empty: evaluation runs separately and is not done yet.
-  Poll `get_evaluation` until `succeeded`. See [gotchas.md](gotchas.md).
-- Wrong anchor mapping: the platform synthesized the wrong field. Recheck
-  [column-mapping.md](column-mapping.md).
-- Verbatim prompts got mangled: turn `prompt_rephrase` off.
-- Fact-heavy domain still hallucinating: enable `hallucination_mitigation`.
-- Answers too long or too short for the eval: adjust `length`.
-- Changed many knobs at once: you cannot attribute the delta. One at a time.
+`pilot` takes the same settings and does cost credits. From Python it won't ask you first.

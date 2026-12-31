@@ -1,0 +1,4 @@
+{"prompt": "What is 12 * 12?", "answer": "144", "right": "144"}
+{"prompt": "Solve for x: 2x + 6 = 10", "answer": "x = 2", "right": "2"}
+{"prompt": "What is 1/2 + 1/4?", "answer": "0.75", "right": "3/4"}
+{"prompt": "What is 15% of 80?", "answer": "14", "right": "12"}

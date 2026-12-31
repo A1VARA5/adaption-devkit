@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "adaption-kit"
-version = "0.2.0"
-description = "Community, unofficial open source toolkit for starting fast with Adaption Adaptive Data and AutoScientist."
+version = "0.3.0"
+description = "Shows the price before a paid Adaption job, starts it once, and tells you what the rewrite did to your data. Community project."
 readme = "adaption_kit/README.md"
 requires-python = ">=3.10"
 license = { text = "Apache-2.0" }
